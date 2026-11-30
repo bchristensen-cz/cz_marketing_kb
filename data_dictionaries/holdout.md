@@ -85,3 +85,33 @@ It creates no tables; it appends to `profile_anchor`, `anchor_change_log`, `laye
 - **Restricted to past buyers who received any Braze email in October 2026** (both arms, decided before the send): treatment 80,775 / holdout 8,948, so the rule kept 87% of past buyers and raised broadcast reach only from 29.8% to 34.2%. Order rate 19.68% vs 20.27% (raw z -1.32; CUPED -0.72 pp, -3.5%, z -1.63, 95% CI -1.58 to +0.15 pp); net sales per person $6.31 vs $6.62 (CUPED -4.2%, z -1.41); bought a flight item 9.13% vs 9.42% (z -0.92). Smallest detectable lift unchanged (about 6% on order rate). "Received an email" is too broad a reach proxy: the broadcast's own audience was gated by an "Engaged Email" decision split, so the next proxy to try is engagement (open or click) in the 180 days before the send.
 - **Automation:** too early. People who bought on or after 2026-11-04 are drawn nightly (about 1,500 a day, about 10% held out); their outcome window is day 7 to day 35 after purchase.
 - Braze Global Control Group members could not be excluded because `braze.global_holdout` is empty (see its dictionary entry). They are spread evenly across both arms, so this dilutes the read but does not bias it.
+
+**2611_channel_mix, pooled read 2026-11-30** (5 registered drops, outcome through 2026-11-28; layer left `active`, not closed).
+
+- **Register extended 2026-11-23** to two weeks. Drops and send instants (MT): 11/17 10:58 `soup_season` (`c8d875d1`), 11/19 10:01 `holiday_bucket_list` (`fa2cb4da`), Sat 11/21 00:00 `fall_bacon_grilled_cheese` (`cc48a22c`), 11/23 00:00 `last_chance_fall_sips` (`b0e019fa`), 11/27 10:18 `last_chance_soup` (`bfe24d4e`). **A 6th canvas, Sat 11/28 00:00 `football_rivalry_week` (`bbeab036`), also enforced the arm rules but is not in the register notes**; it is left out of the headline and shown as a sensitivity.
+- **Leak check: clean.** 0 holdout profiles on any test canvas; 0 test emails to `push_only`; 0 test pushes to `email_only`. Two email-only broadcasts went to every arm, holdout included, in proportion (11/18 `bowls_repeat` `9a0ada6b`, 11/24 `thankful_for_you` `1e31a032`): symmetric, so no bias, but "push only" means "no test email", not "no email".
+- **Maturity:** `mapped_email_hash` rate normal through 2026-11-28 (11/27 Black Friday 48.4%, 11/28 51.7%), so all windows are complete.
+- **Balance:** prior 4 weeks (10/19 to 11/15) order rate 37.9% to 38.4% across arms, but net sales per person ran 2.6% to 3.8% higher in treated arms than holdout ($14.74 / $14.91 / $14.76 vs $14.36). Headline is CUPED-adjusted on the pre-period (theta net 0.078, order 0.103).
+- **Result (ITT, order in any drop's D-026 window, CUPED):** holdout 12,800 people, 8.97% order rate, $2.37 net per person.
+
+| Arm vs holdout | Order rate | z | Net per person | z |
+|---|---|---|---|---|
+| `email_only` (38,504) | +0.23 pp (+2.6%) | 0.80 | +$0.164 (+6.9%) | 1.67 |
+| `push_only` (38,731) | +0.19 pp (+2.1%) | 0.65 | +$0.047 (+2.0%) | 0.49 |
+| `email_push` (38,852) | +0.41 pp (+4.5%) | 1.41 | +$0.138 (+5.8%) | 1.44 |
+
+  Arm vs arm: `email_push` vs `email_only` +1.9% orders (z 0.86), -1.0% net (z -0.36); `email_only` vs `push_only` +4.8% net (z 1.64). **Nothing is significant.** Direction: email carries the effect; push adds little alone or on top of email, consistent with the pooled channel-value read. Unadjusted, adding 11/28 moves `email_only` net to z 2.13; not robust given the pre-period imbalance, do not quote.
+- **MDE at this size:** about 9% on order rate and 12% on net sales vs holdout. The 11/21 Saturday drop carries most of the gap (holdout 1.73% vs 1.86% to 2.07%); single drops are too noisy to read.
+- **Drops needed** (assumes the observed effect is the true one and drops add roughly independent information, so SE falls with the square root of drops; the observed effect is likely inflated, so treat these as minimums). Total drops, including the 5 run:
+
+| Comparison | Drops to reach z 1.96 | Drops for 80% power |
+|---|---|---|
+| `email_only` vs holdout, net | 7 | 14 |
+| `email_only` vs `push_only`, net | 7 | 15 |
+| `email_push` vs holdout, net | 9 | 19 |
+| `email_push` vs holdout, order rate | 10 | 20 |
+| `email_push` vs `email_only` (does push add to email), order rate | 26 | 53 |
+| `push_only` vs holdout, net | 80 | 163 |
+
+  The holdout (10%) is the bottleneck for every vs-holdout row; arm-vs-arm rows are limited by the 30% arms and the small gaps between them.
+- SQL: drop windows from the canvas send instants above, outcomes on `claude.order_customer` (person, ex catering, stores 1111/999 out), joined `concat('em:', mapped_email_hash) = holdout.channel_mix_arm.anchor_key`.

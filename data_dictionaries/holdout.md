@@ -121,4 +121,18 @@ It creates no tables; it appends to `profile_anchor`, `anchor_change_log`, `laye
   - **iOS devices mostly dormant:** of 43.4K devices sent the 11/17 push, 38.1K are iOS. Only 22% of those iOS devices (8,540) tapped any push since 2026-08-01, versus 34% on Android; 28,336 iOS devices had no token state change in 13 months.
   - **Tap rate per send:** iOS 0.75% (11/17) falling to about 0.47% (11/27, 11/28); Android 0.9% to 1.9%. Per person, push taps were 0.6% to 1.1% of people sent versus email human opens 5.8% to 7.4% and email clicks 0.19% to 0.28%.
   - **Engagement is not the gap:** 35.5% of the `push_only` arm tapped a push in the 180 days before the freeze, versus 16.5% who clicked an email, so the base is not push-averse. Push loses on reach and attention, not audience: one ephemeral banner at 10:00 local against an email that sits in the inbox for the whole window.
+- **Re-cut by push activity (2026-11-30, post hoc, not pre-registered).** Push-active = any push tap on any of the person's Braze profiles 2026-08-18 to 2026-11-16 (90 days to the freeze, so defined before treatment and fair to every arm): 30,814 of 128,887 people (23.9%). Windows start 10:00 MT; CUPED within segment. Pre-period order rate balanced (push-active 48.3% to 49.6%, inactive 34.5% to 35.0%).
+
+| Segment, arm vs holdout | Order rate | z | Net per person | z |
+|---|---|---|---|---|
+| Push-active: holdout base (3,171) | 11.47% | | $3.05 | |
+| Push-active: `email_only` (9,109) | +1.04 pp (+9.1%) | 1.59 | +$0.27 (+8.9%) | 1.25 |
+| Push-active: `push_only` (9,267) | +1.18 pp (+10.3%) | 1.81 | +$0.19 (+6.3%) | 0.88 |
+| Push-active: `email_push` (9,267) | +1.01 pp (+8.8%) | 1.54 | +$0.33 (+11.0%) | 1.51 |
+| Push-inactive: holdout base (9,629) | 8.17% | | $2.16 | |
+| Push-inactive: `email_only` (29,395) | +0.07 pp (+0.9%) | 0.22 | +$0.15 (+6.8%) | 1.35 |
+| Push-inactive: `push_only` (29,464) | -0.09 pp (-1.1%) | -0.27 | +$0.005 (+0.2%) | 0.05 |
+| Push-inactive: `email_push` (29,585) | +0.26 pp (+3.1%) | 0.81 | +$0.09 (+4.0%) | 0.81 |
+
+  Read: **where push lands, it matches email** (push-active `push_only` vs `email_only`: +1.1% orders z 0.29, -2.4% net z -0.50); **where it doesn't, push does nothing** and email still carries about +7% net. The whole-arm push gap is the 76% of the base with no push taps. Both channels together do not beat either alone in either segment (push-active `email_push` vs `email_only` -0.3% orders, +1.9% net). Nothing here is significant (push-active n is small); treat as direction for a pre-registered follow-up, e.g. gate push sends or a push test arm on push activity.
 - SQL: drop windows from the canvas send instants above, outcomes on `claude.order_customer` (person, ex catering, stores 1111/999 out), joined `concat('em:', mapped_email_hash) = holdout.channel_mix_arm.anchor_key`.

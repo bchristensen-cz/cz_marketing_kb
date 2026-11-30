@@ -114,4 +114,11 @@ It creates no tables; it appends to `profile_anchor`, `anchor_change_log`, `laye
 | `push_only` vs holdout, net | 80 | 163 |
 
   The holdout (10%) is the bottleneck for every vs-holdout row; arm-vs-arm rows are limited by the 30% arms and the small gaps between them.
+- **Send instants are local-time sends.** The 00:00 MT first sends on 11/21, 11/23 and 11/28 are the earliest time zones; push `local_event_datetime` is 10:00 to 13:00 for nearly every send. Re-run with every window starting 10:00 MT (2026-11-30): `email_only` +$0.173 net (+7.3%), `push_only` +$0.047, `email_push` +$0.141, order rates within 0.05 pp of the table above. Conclusion unchanged; use 10:00 local (or the person's own send instant) for future drops.
+- **Why push trails (diagnosis 2026-11-30, `push_only` arm):**
+  - **Reach:** push went to about 32.9K of 38.7K people per drop (85%) versus 98% for email (37.5K delivered). The 60-day "received a push" gate proves a send, not a live device, and tokens churned after the freeze.
+  - **No delivery signal:** Braze logs push sends to APNs/FCM, not deliveries; bounces were only 24 to 56 people per drop. iOS keeps a valid token when notifications are turned off in Settings, so those sends look normal. Only 61 iOS devices carry `push_token_foreground_push_disabled = true`.
+  - **iOS devices mostly dormant:** of 43.4K devices sent the 11/17 push, 38.1K are iOS. Only 22% of those iOS devices (8,540) tapped any push since 2026-08-01, versus 34% on Android; 28,336 iOS devices had no token state change in 13 months.
+  - **Tap rate per send:** iOS 0.75% (11/17) falling to about 0.47% (11/27, 11/28); Android 0.9% to 1.9%. Per person, push taps were 0.6% to 1.1% of people sent versus email human opens 5.8% to 7.4% and email clicks 0.19% to 0.28%.
+  - **Engagement is not the gap:** 35.5% of the `push_only` arm tapped a push in the 180 days before the freeze, versus 16.5% who clicked an email, so the base is not push-averse. Push loses on reach and attention, not audience: one ephemeral banner at 10:00 local against an email that sits in the inbox for the whole window.
 - SQL: drop windows from the canvas send instants above, outcomes on `claude.order_customer` (person, ex catering, stores 1111/999 out), joined `concat('em:', mapped_email_hash) = holdout.channel_mix_arm.anchor_key`.

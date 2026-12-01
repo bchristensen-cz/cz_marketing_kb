@@ -337,6 +337,10 @@ a guest at the counter can obviously say "no tomato."
    `With` covers the bread choice (`Ciabatta` 53,052, `Ancient Grain` 10,121) and the combo entrée slot, and it
    fires on **99.9%** of digital sandwiches because it's a required step. Counting any modifier line as
    "modified" returns ~99.9% — a technically-correct, completely useless number.
+   **Bread mix questions:** one bread line is one sandwich only on Try 2 Combos, standalone sandwiches,
+   standard box lunches and kids grilled cheese. A party tray carries ONE bread line for 12-24 sandwiches
+   (report trays), Variety box lunches carry none, and only digital orders record bread. Ids, measured mix
+   and caveats: `order_lines` dictionary gotcha "Bread choice" (2026-12-01).
 3. **Also require `rev_center_name = 'Modifiers'` on the change.** A `No` line can point at a dessert or a
    side (`No Chocolate Dipped Strawberry`, 2,896 lines) — that's a combo-slot decline, not an ingredient edit.
 

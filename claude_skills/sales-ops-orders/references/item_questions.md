@@ -265,6 +265,13 @@ Two more instances of the same collision, so it is a pattern and not one dessert
   gotcha.)* **Kids meal units = `item_type = 'Kids Meals'`; kids food = `item_type = 'Kids Meal
   Item'` (since 2026-11-04). A unit count on `rev_center_name = 'Kids Meals'` counts the meal
   header plus every selection: 2.1x meals in Dec 2025, 3.1x since June 2026.**
+- **Kids meal drink mix** (2026-11-30) — the drink slot is four ids (Small Bev 642351163,
+  Apple Juice 643636585, Milk 642351067, No Drink 643528027), matched 1:1 to the meal on
+  `(brink_order_id, business_date, combo_order_line_item_id)`. **Exclude catering**: catering
+  online kids meals arrive with no selections and read as a fake "no drink" bucket. A fountain
+  **flavor** mix covers digital only (flavor on 6.6% of POS picks); filter flavors on
+  `rev_center_name`, not `item_type`. Full rule and measured mix in the `order_lines`
+  dictionary, Kids Meals gotchas.
 
 **A size word can still survive inside `item_name`** — 14 names in the window carry one,
 because the strip runs once and is case-sensitive: `PRTY TRAY Avocado Caesar Salad` loses

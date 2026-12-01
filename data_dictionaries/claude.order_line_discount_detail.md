@@ -557,6 +557,7 @@ order by
 
 ## Gotchas
 
+- **A fee-waiver offer mostly leaves no line here** (measured 2026-12-01 on "Free Delivery - Cyber Monday", root offer `0AB9EA87-627E-446C-B3D9-B56ACBD87BE7`, 2026-11-30). SessionM showed 1,741 redemptions; only 355 orders carried the offer, as a **$0.01 marker** (`discount_name` "Online Discount" online, the offer name in-store, so match on `offer_name`). A further 1,316 redeemers' `CZ Delivery` orders simply had no `Service Fee`/`CZ Fee` line and no discount line at all. To count a fee-waiver offer: offer-line orders **plus** fee-less delivery orders of members with `is_redeemed` in `claude.loyalty_offer_usage`. The discount amount is never the waived fee.
 - **Never sum `count(*)` as a discount count.** It counts components. See the grain section.
 - **Today is loaded intraday and is not reportable.** The table follows `order_customer`'s
   schedule (4am daily reload, hourly 8am–11pm for today only). On the current business date

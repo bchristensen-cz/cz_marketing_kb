@@ -73,6 +73,7 @@ Top offers by redemption (same window):
 
 ## Gotchas
 
+- **`redeem_date` is UTC.** On the 2026-11-30 Cyber Monday free-delivery offer, 370 redemptions are dated 12/01 and 327 of those members ordered on 11/30 MT. Match a one-day offer to orders on `redeem_date between d and d + 1`, or by member, never on `redeem_date = business_date`. Redemptions of fee-waiver offers often have no line in `order_line_discount_detail` (see its Gotchas).
 - **The 2023 mass-provisioning artifact.** 24.8M of the 33.1M rows landed in 2023, when the reward catalog was bulk-issued to every member (769,358 members × ~32 offers). Volume by year: 2023 = 24.8M, 2024 = 3.9M, 2025 = 2.7M, 2026 YTD = 1.7M. **Always add `and not is_bulk_provisioned_2023`** to issuance counts, or any year-over-year comparison will show a catastrophic fake decline.
 - **`reward_store` is not a store.** It's a boolean-as-string flag distinguishing reward-store purchases from pushed offers. Someone will eventually try to `group by reward_store` expecting locations.
 - **`user_offer_status` is not redemption status.** Status 1 covers 32.9M rows including both redeemed and unredeemed; status 2 covers 187,875 with *zero* redemptions. Use `is_redeemed`.

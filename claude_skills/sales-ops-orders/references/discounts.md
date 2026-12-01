@@ -75,6 +75,16 @@ pre-2023 employee-meal spend reads ~$757K low. (2) `discount_type` still keeps `
 and `Employee Meal Discount` as **separate** programs on purpose — 25%-off and 100%-off are
 different benefits. Use the flag to union them, not a merged `discount_type`.
 
+**Excluding employee orders from an item count (seen in analyst SQL 2026-11-30).** There is no
+canonical rule that item-unit or LTO counts drop employee-meal orders; if the user wants it, say
+so and say how. Two traps in the pattern as written in the wild: (1) adding
+`and item_name != 'Online Discount'` to the `is_employee_meal_discount` subquery carves out every
+employee-flagged component on the online discount line, so online employee meals stay **in** the
+count while in-store ones drop out; state that split or use the flag alone. (2) The exclusion is
+order-level (`brink_order_id` anti-join), so a guest's paid item on an order that also carried a
+team-member discount disappears too. And when the result is a share of sales, keep numerator and
+denominator on the same basis: `item_gross_sales` over `item_net_sales` overstates the share.
+
 ### `discount_origin` is not a channel
 
 Values: `In-Store`, `Online`, `Third Party`, `Outdoor Kiosk`. **The column deliberately mixes

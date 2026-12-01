@@ -901,6 +901,25 @@ and k.composite_item_id is not null
 qualify row_number() over(partition by k.brink_order_id, k.order_item_id order by k.item_id_seq_num) = 1
 )
 
+, digital_mixed_soup_flavors as (  -- '2026-12-01' digital Try 2 sends Mixed Soup (642360750) and its flavors as flat sibling soup modifiers; the flavors are choices on the Mixed Soup, not components (POS: modifier, 'Other', $0)
+select distinct
+	f.brink_order_id
+	, f.order_item_id
+	, f.item_id_seq_num
+from order_lines_detail f
+	join order_lines_detail h
+	on h.combo_order_line_item_id = f.combo_order_line_item_id
+	and h.item_id = 642361973
+	and h.line_item_type = 'item'
+	join order_lines_detail m
+	on m.combo_order_line_item_id = f.combo_order_line_item_id
+	and m.item_id = 642360750
+	and m.line_item_type = 'modifier'
+where f.line_item_type = 'modifier'
+and f.rev_center_name = 'Soups'
+and f.item_id <> 642360750
+)
+
 , digital_combo_alloc as (  -- '2026-11-25' digital Try 2 (642361973) prices the header and sends entrees as $0 modifiers; move the header value onto the entree lines, weighted by item price, like POS
 with w as (
 select
@@ -919,8 +938,13 @@ from order_lines_detail e
 	on h.combo_order_line_item_id = e.combo_order_line_item_id
 	and h.item_id = 642361973
 	and h.line_item_type = 'item'
+	left join digital_mixed_soup_flavors dmf  -- '2026-12-01'
+	on dmf.brink_order_id = e.brink_order_id
+	and dmf.order_item_id = e.order_item_id
+	and dmf.item_id_seq_num = e.item_id_seq_num
 where e.line_item_type = 'modifier'
 and e.rev_center_name in ('Salads','Sandwiches','Soups')
+and dmf.order_item_id is null  -- '2026-12-01' Mixed Soup flavors stay $0 modifiers
 )
 , r as (
 select w.*
@@ -984,6 +1008,7 @@ l.brink_order_id
 	else l.item_net_sales end as item_net_sales
 , case
 	when k.order_item_id is not null then 'Other'  -- '2026-11-04' choice/add-on on a priced combo component (POS kids soup flavor, kids drink, Try 2 Mixed Soup flavor); the component is the unit
+	when dmf.order_item_id is not null then 'Other'  -- '2026-12-01' digital Try 2 Mixed Soup flavor, same as POS
 	else l.item_type
   end as item_type
 , case
@@ -1021,6 +1046,10 @@ from order_lines_detail l
             on dh.combo_order_line_item_id = l.combo_order_line_item_id
             and l.item_id = 642361973
             and l.line_item_type = 'item'
+              left join digital_mixed_soup_flavors dmf  -- '2026-12-01'
+              on dmf.brink_order_id = l.brink_order_id
+              and dmf.order_item_id = l.order_item_id
+              and dmf.item_id_seq_num = l.item_id_seq_num
 where 1=1
 and l.business_date >= start_date
 ;

@@ -162,7 +162,7 @@ limit 25
 
 **Entrée units split standalone vs inside a Try 2 Combo (verified 2026-07-28):**
 
-> **Changed 2026-11-25:** digital Try 2 entrées are now priced `item` lines (the header's price is split across them by item price, header set to $0). They have `composite_item_id` NULL and `parent_rev_center_name = 'Try 2 Combo'`, so the standalone test must also exclude that parent, as below. The zero-priced slot now holds only POS Mixed Soup flavor picks.
+> **Changed 2026-11-25:** digital Try 2 entrées are now priced `item` lines (the header's price is split across them by item price, header set to $0). They have `composite_item_id` NULL and `parent_rev_center_name = 'Try 2 Combo'`, so the standalone test must also exclude that parent, as below. The zero-priced slot now holds only Mixed Soup flavor picks (POS since 2026-11-04, digital since 2026-12-01).
 
 An entrée appears in `order_lines` in **three** distinct shapes. Getting these wrong is the single easiest way to produce a confidently wrong item number — see the taxonomy note below.
 
@@ -277,7 +277,7 @@ steward's final form counts distinct entrée categories over item lines **plus**
 combo slot (`modifier` with `parent_rev_center_name = 'Try 2 Combo'`). Counting `item` lines
 only, his first pass, drops the digital Try 2 entrées and so undercounts multi-category orders
 on digital only (true before 2026-11-25; since then digital Try 2 entrées are `item` lines and
-the extra slot term only adds the Mixed Soup flavor picks). Counting every modifier line overcounts, because ordinary customizations are
+the extra slot term only adds the Mixed Soup flavor picks, on both channels since 2026-12-01). Counting every modifier line overcounts, because ordinary customizations are
 modifiers too.
 
 ```sql

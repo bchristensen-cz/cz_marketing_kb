@@ -84,6 +84,11 @@ count while in-store ones drop out; state that split or use the flag alone. (2) 
 order-level (`brink_order_id` anti-join), so a guest's paid item on an order that also carried a
 team-member discount disappears too. And when the result is a share of sales, keep numerator and
 denominator on the same basis: `item_gross_sales` over `item_net_sales` overstates the share.
+A third variant seen 2026-12-01 (the same script, after testing five versions): `discount_type =
+'Employee Meal Discount'`. That is the filter the section above rules out: the flag also fires on
+`discount_type = 'Offer'` rows (the sessionM employee offer path) and on `Employee 25%`, which a
+`discount_type` filter drops. If the user's own report counts only the Brink 100% program, say so
+and name the filter; otherwise use `is_employee_meal_discount` alone.
 
 ### `discount_origin` is not a channel
 

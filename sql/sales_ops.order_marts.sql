@@ -920,7 +920,7 @@ and f.rev_center_name = 'Soups'
 and f.item_id <> 642360750
 )
 
-, try2_alloc as (  -- '2026-12-02' every Try 2 combo (POS, digital, Premium): pool the header + entree value and re-split it over the entrees by regular brinkItems price; header ends at $0. Replaces the 2026-11-25 digital-only allocation. Add-on modifiers keep their own charge.
+, try2_alloc as (  -- '2026-12-02' every Try 2 combo (POS, digital, Premium): pool the header + entree value; the premium upcharge stays on its entree, the rest is re-split over the entrees by regular brinkItems price; header ends at $0. Replaces the 2026-11-25 digital-only allocation. Add-on modifiers keep their own charge.
 with g as (
 select
 	l.brink_order_id
@@ -928,6 +928,8 @@ select
 	, l.item_id_seq_num
 	, l.line_item_type
 	, l.combo_order_line_item_id
+	, l.store_id
+	, l.business_date
 	, l.price
 	, l.amount
 	, l.item_gross_sales
@@ -951,17 +953,9 @@ from order_lines_detail l
 where dmf.order_item_id is null
 and l.line_item_type in ('item','modifier')
 )
-, w as (
+, e as (
 select g.*
-	, sum(g.amount) over(c) as pool_amount
-	, sum(g.item_gross_sales) over(c) as pool_gross
-	, sum(g.item_net_sales) over(c) as pool_net
-	, if(g.is_hdr, 0,
-		if(countif(not g.is_hdr and coalesce(g.price, 0) <= 0) over(c) = 0
-			, safe_divide(g.price, sum(if(g.is_hdr, 0, g.price)) over(c))
-			, coalesce(safe_divide(g.item_gross_sales, sum(if(g.is_hdr, 0, g.item_gross_sales)) over(c))
-				, 1 / countif(not g.is_hdr) over(c)))) as wt  -- ponytail: a combo with an unpriced entree keeps Brink's own split
-	, row_number() over(partition by g.combo_order_line_item_id order by g.is_hdr, g.price desc, g.order_item_id, g.item_id_seq_num) as rn
+	, countif(not g.is_hdr) over(c) as n_ent
 from g
 where g.is_hdr
 or (g.is_entree_rc and g.line_item_type = 'item')  -- POS priced component
@@ -969,23 +963,73 @@ or (g.is_entree_rc and g.line_item_type = 'modifier' and g.n_pos_components = 0)
 qualify countif(not g.is_hdr) over(c) > 0
 window c as (partition by g.combo_order_line_item_id)
 )
+, pos_base as (  -- base POS Try 2 price per store-day = most common 2-entree combo total; Brink gives each component half and puts the premium upcharge on top
+select p.store_id, p.business_date
+	, approx_top_count(round(p.pool, 2), 1)[offset(0)].value as base_pool
+from (select e.store_id, e.business_date, e.combo_order_line_item_id, sum(e.item_gross_sales) as pool
+		from e
+		where e.n_pos_components > 0 and e.n_ent = 2
+		group by 1,2,3) p
+group by 1,2
+)
+, u as (
+select e.*
+	, case
+		when e.is_hdr then 0
+		when e.line_item_type = 'modifier' then greatest(coalesce(e.item_gross_sales, 0), 0)  -- digital: the entree's own charge is the upcharge
+		when e.n_ent = 2 and min(if(e.is_hdr, null, round(e.item_gross_sales - b.base_pool / 2, 2))) over(c) >= -0.02
+			and round(e.item_gross_sales - b.base_pool / 2, 2) > 0.02
+			then round(e.item_gross_sales - b.base_pool / 2, 2)  -- POS: above the even half split; 2023 one-sided pricing has no readable upcharge
+		else 0 end as upcharge
+from e
+	left join pos_base b
+	on b.store_id = e.store_id
+	and b.business_date = e.business_date
+	and e.n_pos_components > 0
+window c as (partition by e.combo_order_line_item_id)
+)
+, w as (
+select u.*
+	, sum(u.amount) over(c) as pool_amount
+	, sum(u.item_gross_sales) over(c) as pool_gross
+	, sum(u.item_net_sales) over(c) as pool_net
+	, if(u.is_hdr, 0,
+		if(countif(not u.is_hdr and coalesce(u.price, 0) <= 0) over(c) = 0
+			, safe_divide(u.price, sum(if(u.is_hdr, 0, u.price)) over(c))
+			, coalesce(safe_divide(u.item_gross_sales - u.upcharge, sum(if(u.is_hdr, 0, u.item_gross_sales - u.upcharge)) over(c))
+				, 1 / countif(not u.is_hdr) over(c)))) as wt  -- ponytail: a combo with an unpriced entree keeps Brink's own split
+	, row_number() over(partition by u.combo_order_line_item_id order by u.is_hdr, u.price desc, u.order_item_id, u.item_id_seq_num) as rn
+from u
+window c as (partition by u.combo_order_line_item_id)
+)
 , r as (
 select w.*
-	, round(w.pool_amount * w.wt, 2) as a
-	, round(w.pool_gross * w.wt, 2) as gr
-	, round(w.pool_net * w.wt, 2) as n
+	, round((w.pool_gross - sum(w.upcharge) over(c)) * w.wt + w.upcharge, 2) as gr
 from w
+window c as (partition by w.combo_order_line_item_id)
 )
-select
-	r.brink_order_id
-	, r.order_item_id
-	, r.item_id_seq_num
-	, r.line_item_type
-	, case when r.rn = 1 then r.pool_amount - sum(r.a) over(c) + r.a else r.a end as new_amount  -- leftover cents on the top-priced entree so the combo ties out
-	, case when r.rn = 1 then r.pool_gross - sum(r.gr) over(c) + r.gr else r.gr end as new_gross
-	, case when r.rn = 1 then r.pool_net - sum(r.n) over(c) + r.n else r.n end as new_net
+, s as (
+select r.*
+	, case when r.rn = 1 then r.pool_gross - sum(r.gr) over(c) + r.gr else r.gr end as new_gross  -- leftover cents on the top-priced entree so the combo ties out
 from r
 window c as (partition by r.combo_order_line_item_id)
+)
+, t as (
+select s.*
+	, round(s.pool_amount * coalesce(safe_divide(s.new_gross, s.pool_gross), s.wt), 2) as a
+	, round(s.pool_net * coalesce(safe_divide(s.new_gross, s.pool_gross), s.wt), 2) as n  -- net and amount follow each line's share of combo gross
+from s
+)
+select
+	t.brink_order_id
+	, t.order_item_id
+	, t.item_id_seq_num
+	, t.line_item_type
+	, case when t.rn = 1 then t.pool_amount - sum(t.a) over(c) + t.a else t.a end as new_amount
+	, t.new_gross
+	, case when t.rn = 1 then t.pool_net - sum(t.n) over(c) + t.n else t.n end as new_net
+from t
+window c as (partition by t.combo_order_line_item_id)
 )
 
 select

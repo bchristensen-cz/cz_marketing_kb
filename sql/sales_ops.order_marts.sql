@@ -920,53 +920,72 @@ and f.rev_center_name = 'Soups'
 and f.item_id <> 642360750
 )
 
-, digital_combo_alloc as (  -- '2026-11-25' digital Try 2 (642361973) prices the header and sends entrees as $0 modifiers; move the header value onto the entree lines, weighted by item price, like POS
-with w as (
+, try2_alloc as (  -- '2026-12-02' every Try 2 combo (POS, digital, Premium): pool the header + entree value and re-split it over the entrees by regular brinkItems price; header ends at $0. Replaces the 2026-11-25 digital-only allocation. Add-on modifiers keep their own charge.
+with g as (
 select
-	e.brink_order_id
-	, e.order_item_id
-	, e.item_id_seq_num
-	, e.combo_order_line_item_id
-	, h.amount as hdr_amount
-	, h.item_gross_sales as hdr_gross
-	, h.item_net_sales as hdr_net
-	, coalesce(safe_divide(e.price, sum(e.price) over(partition by e.combo_order_line_item_id))
-		, 1 / count(*) over(partition by e.combo_order_line_item_id)) as wt
-	, row_number() over(partition by e.combo_order_line_item_id order by e.price desc, e.item_id_seq_num) as rn
-from order_lines_detail e
-	join order_lines_detail h
-	on h.combo_order_line_item_id = e.combo_order_line_item_id
-	and h.item_id = 642361973
-	and h.line_item_type = 'item'
-	left join digital_mixed_soup_flavors dmf  -- '2026-12-01'
-	on dmf.brink_order_id = e.brink_order_id
-	and dmf.order_item_id = e.order_item_id
-	and dmf.item_id_seq_num = e.item_id_seq_num
-where e.line_item_type = 'modifier'
-and e.rev_center_name in ('Salads','Sandwiches','Soups')
-and dmf.order_item_id is null  -- '2026-12-01' Mixed Soup flavors stay $0 modifiers
+	l.brink_order_id
+	, l.order_item_id
+	, l.item_id_seq_num
+	, l.line_item_type
+	, l.combo_order_line_item_id
+	, l.price
+	, l.amount
+	, l.item_gross_sales
+	, l.item_net_sales
+	, l.line_item_type = 'item' and l.composite_item_id is null as is_hdr
+	, l.rev_center_name in ('Salads','Sandwiches','Soups','Bowls') as is_entree_rc
+	, countif(l.line_item_type = 'item' and l.composite_item_id is not null) over(partition by l.combo_order_line_item_id) as n_pos_components
+from order_lines_detail l
+	join (select distinct h.combo_order_line_item_id
+			from order_lines_detail h
+			where h.line_item_type = 'item'
+			and h.composite_item_id is null
+			and h.rev_center_name = 'Combos'
+			and regexp_contains(h.item_name, r'(?i)try 2 combo')) h  -- Kids Combo out of scope
+	on h.combo_order_line_item_id = l.combo_order_line_item_id
+	left join digital_mixed_soup_flavors dmf  -- '2026-12-01' Mixed Soup flavors stay $0 modifiers
+	on dmf.brink_order_id = l.brink_order_id
+	and dmf.order_item_id = l.order_item_id
+	and dmf.item_id_seq_num = l.item_id_seq_num
+	and l.line_item_type = 'modifier'
+where dmf.order_item_id is null
+and l.line_item_type in ('item','modifier')
+)
+, w as (
+select g.*
+	, sum(g.amount) over(c) as pool_amount
+	, sum(g.item_gross_sales) over(c) as pool_gross
+	, sum(g.item_net_sales) over(c) as pool_net
+	, if(g.is_hdr, 0,
+		if(countif(not g.is_hdr and coalesce(g.price, 0) <= 0) over(c) = 0
+			, safe_divide(g.price, sum(if(g.is_hdr, 0, g.price)) over(c))
+			, coalesce(safe_divide(g.item_gross_sales, sum(if(g.is_hdr, 0, g.item_gross_sales)) over(c))
+				, 1 / countif(not g.is_hdr) over(c)))) as wt  -- ponytail: a combo with an unpriced entree keeps Brink's own split
+	, row_number() over(partition by g.combo_order_line_item_id order by g.is_hdr, g.price desc, g.order_item_id, g.item_id_seq_num) as rn
+from g
+where g.is_hdr
+or (g.is_entree_rc and g.line_item_type = 'item')  -- POS priced component
+or (g.is_entree_rc and g.line_item_type = 'modifier' and g.n_pos_components = 0)  -- digital sends entrees as modifiers on the header
+qualify countif(not g.is_hdr) over(c) > 0
+window c as (partition by g.combo_order_line_item_id)
 )
 , r as (
 select w.*
-	, round(w.hdr_amount * w.wt, 2) as a
-	, round(w.hdr_gross * w.wt, 2) as g
-	, round(w.hdr_net * w.wt, 2) as n
+	, round(w.pool_amount * w.wt, 2) as a
+	, round(w.pool_gross * w.wt, 2) as gr
+	, round(w.pool_net * w.wt, 2) as n
 from w
 )
 select
 	r.brink_order_id
 	, r.order_item_id
 	, r.item_id_seq_num
-	, r.combo_order_line_item_id
-	, case when r.rn = 1 then r.hdr_amount - sum(r.a) over(partition by r.combo_order_line_item_id) + r.a else r.a end as alloc_amount  -- leftover cents on the top-priced entree so the lines tie to the header
-	, case when r.rn = 1 then r.hdr_gross - sum(r.g) over(partition by r.combo_order_line_item_id) + r.g else r.g end as alloc_gross
-	, case when r.rn = 1 then r.hdr_net - sum(r.n) over(partition by r.combo_order_line_item_id) + r.n else r.n end as alloc_net
+	, r.line_item_type
+	, case when r.rn = 1 then r.pool_amount - sum(r.a) over(c) + r.a else r.a end as new_amount  -- leftover cents on the top-priced entree so the combo ties out
+	, case when r.rn = 1 then r.pool_gross - sum(r.gr) over(c) + r.gr else r.gr end as new_gross
+	, case when r.rn = 1 then r.pool_net - sum(r.n) over(c) + r.n else r.n end as new_net
 from r
-)
-
-, digital_combo_headers as (
-select distinct a.combo_order_line_item_id
-from digital_combo_alloc a
+window c as (partition by r.combo_order_line_item_id)
 )
 
 select
@@ -980,7 +999,7 @@ l.brink_order_id
 , si.store_state
 , l.order_item_id
 , l.item_id_seq_num
-, case when da.order_item_id is not null then 'item' else l.line_item_type end as line_item_type  -- '2026-11-25' digital Try 2 entrees promoted from modifier to item, same shape as POS components
+, case when ta.order_item_id is not null and l.line_item_type = 'modifier' then 'item' else l.line_item_type end as line_item_type  -- '2026-11-25' digital Try 2 entrees promoted from modifier to item, same shape as POS components
 , coalesce(k.combo_order_line_item_id, l.combo_order_line_item_id) as combo_order_line_item_id  -- '2026-11-04' modifiers on a priced combo component roll up to the combo header
 , l.composite_item_id
 , l.description
@@ -994,18 +1013,12 @@ l.brink_order_id
 	when f.family_has_sizes                           then 'Regular'
 	else 'Not Sized'
   end as item_size  -- '2026-08-27'  added this case for better values in item_size
-, case when dh.combo_order_line_item_id is not null then 0  -- '2026-11-25' digital Try 2 header carries $0 once its value is on the entrees
-	when da.order_item_id is not null then l.amount + da.alloc_amount
-	else l.amount end as amount
+, coalesce(ta.new_amount, l.amount) as amount  -- '2026-12-02' Try 2 header $0, entrees carry the combo split by regular price
 , l.rev_center_name
-, case when dh.combo_order_line_item_id is not null then 0
-	when da.order_item_id is not null then l.item_gross_sales + da.alloc_gross
-	else l.item_gross_sales end as item_gross_sales
+, coalesce(ta.new_gross, l.item_gross_sales) as item_gross_sales  -- '2026-12-02'
 , l.price
 , l.qty
-, case when dh.combo_order_line_item_id is not null then 0
-	when da.order_item_id is not null then l.item_net_sales + da.alloc_net
-	else l.item_net_sales end as item_net_sales
+, coalesce(ta.new_net, l.item_net_sales) as item_net_sales  -- '2026-12-02'
 , case
 	when k.order_item_id is not null then 'Other'  -- '2026-11-04' choice/add-on on a priced combo component (POS kids soup flavor, kids drink, Try 2 Mixed Soup flavor); the component is the unit
 	when dmf.order_item_id is not null then 'Other'  -- '2026-12-01' digital Try 2 Mixed Soup flavor, same as POS
@@ -1037,15 +1050,11 @@ from order_lines_detail l
       on si.store_id = l.store_id
         left join size_families f
         on f.item_grp_name = l.item_grp_name
-          left join digital_combo_alloc da  -- '2026-11-25'
-          on da.brink_order_id = l.brink_order_id
-          and da.order_item_id = l.order_item_id
-          and da.item_id_seq_num = l.item_id_seq_num
-          and l.line_item_type = 'modifier'
-            left join digital_combo_headers dh  -- '2026-11-25'
-            on dh.combo_order_line_item_id = l.combo_order_line_item_id
-            and l.item_id = 642361973
-            and l.line_item_type = 'item'
+          left join try2_alloc ta  -- '2026-12-02'
+          on ta.brink_order_id = l.brink_order_id
+          and ta.order_item_id = l.order_item_id
+          and ta.item_id_seq_num = l.item_id_seq_num
+          and ta.line_item_type = l.line_item_type
               left join digital_mixed_soup_flavors dmf  -- '2026-12-01'
               on dmf.brink_order_id = l.brink_order_id
               and dmf.order_item_id = l.order_item_id

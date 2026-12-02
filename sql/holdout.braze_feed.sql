@@ -29,7 +29,16 @@ select
 , m.test_arm
 , concat('2611_channel_mix:', m.test_arm) as arm_code
 , m.test_arm in ('email_only', 'push_only') as braze_mark
-from `marketing-data-442316.holdout.channel_mix_arm` m;
+from `marketing-data-442316.holdout.channel_mix_arm` m
+union all
+select
+'2612_push_active' as layer_code
+, m.anchor_key
+, m.test_arm
+, concat('2612_push_active:', m.test_arm) as arm_code
+, m.test_arm in ('push_only', 'email_only') as braze_mark
+from `marketing-data-442316.holdout.push_active_arm` m
+where m.test_arm <> 'holdout';
 
 create or replace view `marketing-data-442316.holdout.braze_feed_desired`
 options (description = 'Desired Braze attribute state per profile for active layers: cz_global_holdout, cz_program_holdouts (flight and test holdouts) and cz_test_arms (marked treatment arms of test layers). Only em/ph-anchored profiles with at least one mark appear; bz profiles are never written (no order link, D-052).')

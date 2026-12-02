@@ -1,4 +1,4 @@
--- 2612_push_active: DRAFT, nothing below has been run. Steward approves before step 1.
+-- 2612_push_active: approved 2026-12-01. Steps 1, 2 and 4 (the test_arm_v union, now in sql/holdout.braze_feed.sql) deployed 2026-12-01; step 3 runs at the freeze.
 -- question (pre-registered): among customers who actually tap pushes, does a push alone lift orders vs no message, and does it match email alone?
 -- follow-up to 2611_channel_mix (read in data_dictionaries/holdout.md, 2026-11-30): post hoc, push_only matched email_only among push-active people
 --   (+10.3% vs +9.1% order rate vs holdout, z 1.81 / 1.59) and did nothing among the other 76%. This test confirms it on a base defined before the draw.

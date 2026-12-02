@@ -117,6 +117,14 @@ set status = 'active'
 , updated_at = current_timestamp()
 where layer_code = '2612_push_active';
 
+-- close 2611_channel_mix at the same freeze (steward 2026-12-01); its canvases stop applying 2611 rules from 12/8
+update `marketing-data-442316.holdout.layer_register`
+set status = 'closed'
+, end_date = date '2026-11-30'
+, notes = concat(notes, ' Closed 2026-12-07 at the 2612_push_active freeze. Canvases also enforced the arm rules on 2026-11-28 (bbeab036) and 2026-11-30 (467a4cc6), outside the registered drops.')
+, updated_at = current_timestamp()
+where layer_code = '2611_channel_mix';
+
 -- 4. before refresh_braze_feed: union this layer into holdout.test_arm_v. Make the same edit in sql/holdout.braze_feed.sql
 --    and commit it with the deploy, so the repo matches live (view-drift-check blocks otherwise).
 --    , union all

@@ -9,12 +9,12 @@ today's price and is not always current (see the gotchas).
   (07:00 MST / 08:00 MDT). Full-history rebuild every run (`create or replace`), ~7 GB. Deployed 2026-12-02.
 - **Grain:** (`item_id`, `store_id`, `price_channel`, `price_seq`). Clustered on `item_id`, `store_id`.
 - **Coverage:** complete Mon-Sun weeks from 2018-08-13 to the Sunday before the run. Stores 1111 and 999 excluded.
-- **Size at first build (2026-12-02):** 271,335 rows, 102,047 current, 169,288 price changes, 1,118 items, 96 stores.
+- **Size at first build (2026-12-02):** 271,335 rows, 102,047 current, 12,999 active (redeployed 2026-12-03 with `is_active` and the `IsCleared` filter; row count unchanged), 169,288 price changes, 1,118 items, 96 stores. Audited 2026-12-03: 0 FAIL, 119 re-derived rows matched on every field.
 - **Steward-only.** Not exposed in the `claude` dataset.
 
 ## The rule
 
-1. **Lines in scope:** `brinkOrderItem` lines not voided or deleted, not a combo component
+1. **Lines in scope:** `brinkOrderItem` lines not voided, deleted or cleared (same filter as the order marts), not a combo component
    (`CompositeOrderItemId is null`: components ring `$0` and carry the combo's value), `Price > 0`, and not a
    fee / tip (name regex `\b(fee|tip)\b`), gift card or ask-price (open price) item.
 2. **Weekly dominant price:** for each item x store x price channel x week (week ending Sunday), a week
@@ -34,12 +34,13 @@ today's price and is not always current (see the gotchas).
 | `item_id` | INTEGER | Brink item id. Joins `order_lines.item_id` and `sales_ops.items` |
 | `item_name`, `item_size` | STRING | Today's values from `sales_ops.items` (not historical) |
 | `store_id`, `store_name` | INTEGER / STRING | `store_name` from `sales_ops.store_info`; NULL for a few closed stores |
-| `price_channel` | STRING | `In-Store`, `Digital`, `Catering`, `Fundraiser`, or the aggregator for third party: `DoorDash`, `UberEats`, `GrubHub`, `Postmates`, `Google`. Derived from `order_customer.revenue_category`, with `Third_Party` split by `destination` (each aggregator has its own markup) and pre-2023 `Other` folded into `In-Store` |
+| `price_channel` | STRING | `In-Store`, `Digital`, `Catering`, `Fundraiser`, or the aggregator for third party: `DoorDash`, `UberEats`, `GrubHub`, `Postmates`, `Google`. Store 50 (food truck) lands in `Catering` under the finance rule. Derived from `order_customer.revenue_category`, with `Third_Party` split by `destination` (each aggregator has its own markup) and pre-2023 `Other` folded into `In-Store` |
 | `price_seq` | INTEGER | 1 = first price seen for the cell, then +1 per change |
-| `price` | FLOAT | Unit price rung, rounded to cents. Base item only, modifier upcharges excluded |
+| `price` | FLOAT | Unit list price rung, rounded to cents, before modifiers and discounts |
 | `prior_price`, `price_change`, `price_change_pct` | FLOAT | vs the previous row; NULL on `price_seq = 1` |
 | `effective_from`, `effective_to` | DATE | See the rule |
-| `is_current` | BOOLEAN | Latest row for the cell. **Not "selling now"**: check `last_qualified_week_ending` for staleness |
+| `is_current` | BOOLEAN | Latest row for the cell. **Not "selling now"**: 89,048 of 102,047 current rows did not qualify in the last complete week and 56,225 last qualified before 2025 (e.g. a Fountain Beverage id unsold since Jan 2023). For a price list use `is_active` |
+| `is_active` | BOOLEAN | `last_qualified_week_ending` = the last complete week before the run: the price in effect now |
 | `first_qualified_week_ending`, `last_qualified_week_ending` | DATE | Sundays |
 | `qualified_weeks` | INTEGER | Qualifying weeks in the run |
 | `lines_at_price` | INTEGER | Lines at this price summed over the qualifying weeks |
@@ -53,8 +54,9 @@ today's price and is not always current (see the gotchas).
   match `brinkItems.Price` and 3,763 are *above* it (none below). Example: Fountain Bev (Regular) rings $3.19 at
   100% share since Jan/Feb 2026 at stores 131/162/... while `brinkItems` still says $2.99. Use this table, not the
   master, for "what did it cost". Note `order_lines.qty` divides by the master price, so it inherits the lag.
-- **Third-party prices really do round-trip.** DoorDash 2024 shows ~3,564 A -> B -> A moves averaging ~6 weeks,
-  ~1.6%, at ~96% share: genuine platform price moves, not noise. In-Store and Digital have ~0.05% round trips.
+- **Third-party prices really do round-trip.** DoorDash 2024 shows 3,564 A -> B -> A moves averaging 1.6%; the B price
+  lasted ~10 calendar weeks (6.3 qualifying weeks). Almost all come from chain-wide DoorDash menu changes on 2024-01-23,
+  2024-03-28 and 2024-05-06 (audit 2026-12-03). In-Store and Digital have ~0.05% round trips.
 - **History is rebuilt every week.** Rows are deterministic, so old rows come back unchanged unless Brink rewrites
   old sale lines. A row's `price_seq` can shift if that happens; key on `effective_from` for anything durable.
 - **Combo pricing is not here.** Try 2 / Kids Combo components ring `$0` and are excluded; the combo header

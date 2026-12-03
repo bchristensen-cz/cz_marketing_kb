@@ -22,7 +22,7 @@
 -- qualifying week. So a Thursday price change dates to Thursday, not to the following Monday.
 -- effective_to = the day before the next price's effective_from; NULL on the current row.
 --
--- Lines in scope: brinkOrderItem lines that are not voided/deleted, not a combo component (components ring $0 and their
+-- Lines in scope: brinkOrderItem lines that are not voided/deleted/cleared, not a combo component (components ring $0 and their
 -- value is the combo's), Price > 0, and not a fee / tip / gift card / ask-price (open price) item.
 -- Stores 1111 and 999 excluded. Only complete weeks (week ending before the run's Monday).
 --
@@ -65,6 +65,7 @@ from `marketing-data-442316`.brink.brinkOrderItem boi
 	and oc.store_id not in (1111, 999)
 where not coalesce(boi.IsVoided, false)
 and not coalesce(boi.IsDeleted, false)
+and not coalesce(boi.IsCleared, false)   -- same line filter as the order marts
 and boi.CompositeOrderItemId is null
 and boi.Price > 0
 and boi.ItemId not in (select item_id from excluded_items)
@@ -175,7 +176,8 @@ d.item_id
 , round(safe_divide(d.price - d.prior_price, d.prior_price), 4) as price_change_pct
 , d.effective_from
 , date_sub(lead(d.effective_from) over(partition by d.item_id, d.store_id, d.price_channel order by d.price_seq), interval 1 day) as effective_to
-, d.is_current
+, d.is_current   -- latest row in the cell, NOT necessarily selling now
+, d.last_qualified_week_ending = date_sub(run_week_start, interval 1 day) as is_active   -- held this price in the last complete week
 , d.first_qualified_week_ending
 , d.last_qualified_week_ending
 , d.qualified_weeks

@@ -558,6 +558,10 @@ oc.brink_order_id
 , oc.order_datetime_local
 , oc.order_timestamp_utc
 , oc.gross_sales
+, case oc.revenue_category  -- '2026-12-03' same channel rule as sales_ops.item_price_history, for Try 2 regular-price weights
+		when 'Third_Party' then oc.destination
+		when 'Other' then 'In-Store'
+		else oc.revenue_category end as price_channel
 from `marketing-data-442316`.sales_ops.order_customer oc
 where 1=1
 and oc.business_date >= start_date
@@ -816,6 +820,7 @@ bol.order_id as brink_order_id
 , bo.gross_sales
 , bo.store_id
 , s.store_name
+, bo.price_channel  -- '2026-12-03'
 , bol.order_item_id
 , bol.item_id_seq_num
 , bol.line_item_type
@@ -920,7 +925,7 @@ and f.rev_center_name = 'Soups'
 and f.item_id <> 642360750
 )
 
-, try2_alloc as (  -- '2026-12-02' every Try 2 combo (POS, digital, Premium): pool the header + entree value; the premium upcharge stays on its entree, the rest is re-split over the entrees by regular brinkItems price; header ends at $0. Replaces the 2026-11-25 digital-only allocation. Add-on modifiers keep their own charge.
+, try2_alloc as (  -- '2026-12-02' every Try 2 combo (POS, digital, Premium): pool the header + entree value; the premium upcharge stays on its entree, the rest is re-split over the entrees by regular price (sales_ops.item_price_history on the order date, '2026-12-03'); header ends at $0. Replaces the 2026-11-25 digital-only allocation. Add-on modifiers keep their own charge.
 with g as (
 select
 	l.brink_order_id
@@ -930,7 +935,9 @@ select
 	, l.combo_order_line_item_id
 	, l.store_id
 	, l.business_date
-	, l.price
+	, ph.price as ch_price  -- '2026-12-03' regular price on the order date in the order's channel
+	, phi.price as is_price  -- '2026-12-03' same, In-Store
+	, l.price as bi_price  -- today's brinkItems price
 	, l.amount
 	, l.item_gross_sales
 	, l.item_net_sales
@@ -945,6 +952,16 @@ from order_lines_detail l
 			and h.rev_center_name = 'Combos'
 			and regexp_contains(h.item_name, r'(?i)try 2 combo')) h  -- Kids Combo out of scope
 	on h.combo_order_line_item_id = l.combo_order_line_item_id
+	left join `marketing-data-442316`.sales_ops.item_price_history ph  -- '2026-12-03' one row per item x store x channel per date (ranges do not overlap)
+	on ph.item_id = l.item_id
+	and ph.store_id = l.store_id
+	and ph.price_channel = l.price_channel
+	and l.business_date between ph.effective_from and coalesce(ph.effective_to, date '9999-12-31')
+	left join `marketing-data-442316`.sales_ops.item_price_history phi
+	on phi.item_id = l.item_id
+	and phi.store_id = l.store_id
+	and phi.price_channel = 'In-Store'
+	and l.business_date between phi.effective_from and coalesce(phi.effective_to, date '9999-12-31')
 	left join digital_mixed_soup_flavors dmf  -- '2026-12-01' Mixed Soup flavors stay $0 modifiers
 	on dmf.brink_order_id = l.brink_order_id
 	and dmf.order_item_id = l.order_item_id
@@ -956,6 +973,10 @@ and l.line_item_type in ('item','modifier')
 , e as (
 select g.*
 	, countif(not g.is_hdr) over(c) as n_ent
+	, case  -- '2026-12-03' one price source per combo so the ratio compares like with like: order's channel, else In-Store, else brinkItems
+		when countif(not g.is_hdr and g.ch_price is null) over(c) = 0 then g.ch_price
+		when countif(not g.is_hdr and g.is_price is null) over(c) = 0 then g.is_price
+		else g.bi_price end as price
 from g
 where g.is_hdr
 or (g.is_entree_rc and g.line_item_type = 'item')  -- POS priced component

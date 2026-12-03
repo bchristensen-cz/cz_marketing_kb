@@ -343,6 +343,11 @@ Rules:
   point them at order-level `net_sales` from `order_customer` and say why.
 - **Never compute an "average item price"** by dividing item gross by units without stating
   the combo mix. It is the single most quotable wrong number this mart can produce.
+- **If the question is the menu price** (what it costs, what it cost then, when it changed),
+  it is not a sales question: answer from `claude.item_price_history` (`is_active` for today,
+  `effective_from` / `effective_to` for a date, one `price_channel`). Never from `price`,
+  `items.current_price` or `brinkItems`, which lag what stores ring. See
+  `sales-ops-orders/references/items.md`.
 
 The `artifacts/item-sales-builder.html` report builder enforces exactly this: units by
 default, dollars behind a checkbox that surfaces the warning. **Chat answers and the tool
@@ -419,7 +424,7 @@ apply — open them **before** writing SQL, not after a wrong number:
 | New / repeat / lapsed customers, retention, any cohort | `sales-ops-orders/references/cohorts.md` |
 | Per-customer values (LTV, frequency, win-back lists) | `sales-ops-orders/references/customer_attribute.md` |
 | Discounts, promotions, offers, employee meals, "what did we give away" | `sales-ops-orders/references/discounts.md` |
-| An item itself (launch date, price, status) | `sales-ops-orders/references/items.md` |
+| An item itself (launch date, status), or **any menu-price question** (what it costs, cost on a date, when the price changed) | `sales-ops-orders/references/items.md` → `claude.item_price_history` |
 | How people pay | `sales-ops-orders/references/payment_tender.md` |
 | Guest orders, identity coverage | `sales-ops-orders/references/identity.md` |
 | Hour-of-day, daypart, anything joined to Braze on time, a column-name error | `sales-ops-orders/references/schema_changes.md` |

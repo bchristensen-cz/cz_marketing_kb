@@ -17,7 +17,7 @@ rebuilt daily at 07:30 MT. Built on `sales_ops.item_daily` (item × day, partiti
 | Resolve a name to the real SKU | `item_id`, `item_name`, `item_size`, `avg_unit_price_90d` |
 | Is it still on the menu | `item_status` (`selling` / `dormant` / `discontinued` / `never_sold`), `stores_selling_28d` |
 | When did it launch | `launch_date` (chain rollout) vs `first_sold_date` (first sale anywhere) |
-| Price | `current_price`, `price_min`, `price_max` |
+| Price | **Not here: use `claude.item_price_history`** (section below). `current_price` / `price_min` / `price_max` come from the Brink master and lag what stores ring |
 | Catering-only SKU | `is_catering_item` (60 ids), `catering_unit_share` |
 | Sold as a modifier, not an item | `sold_as` |
 | Digital menu | `pulse_item_id`, `is_on_digital_menu`, `pulse_category_name` |
@@ -57,3 +57,69 @@ Both tables have `claude` views since 2026-10-26: `claude.items` (straight pass-
 those; the `ask-a-data-question` validation step (Step 4) benchmarks every item number against
 them. Dictionaries: [`claude.items.md`](../../../data_dictionaries/claude.items.md),
 [`claude.item_daily.md`](../../../data_dictionaries/claude.item_daily.md).
+
+## Price questions: `claude.item_price_history` (new 2026-12-03)
+
+**Every menu-price question goes to `claude.item_price_history`**: what does X cost, what did it
+cost on a date, when did the price change, by how much, how prices differ by store or channel.
+One row per item x store x `price_channel` x price, with `effective_from` / `effective_to`,
+rebuilt Mondays 07:00 MT from the price actually rung on each sale line. Dictionary:
+[`claude.item_price_history.md`](../../../data_dictionaries/claude.item_price_history.md).
+
+Do **not** answer price from any of these:
+
+| Source | Why not |
+|---|---|
+| `items.current_price`, `order_lines.price`, `brink.brinkItems.Price` | The Brink master, today only, and stale. Of the In-Store prices rung in the week ending 2026-11-29, only 3,226 of 7,002 matched it (none below, 3,763 above); online, 19,276 of 60,441 Pulse lines. Fountain Bev rings $3.19 at 94 stores since 2026-01-19, the master says $2.99 |
+| `item_gross_sales / qty` | `qty` is gross ÷ master price, so it reconstructs the master price by construction (see `item_questions.md`) |
+| `avg_unit_price_90d` | A blended average across sizes, channels, combos and modifiers. Fine for spotting a wrong SKU pick, never a menu price |
+
+Rules:
+
+1. **Resolve the item to `item_id` first** (this file, above). `item_name` is not a product key.
+2. **Today's price = `where is_active`**, never `is_current`. `is_current` is the latest row ever
+   seen and includes items unsold for years (89,048 of 102,047 on 2026-12-03).
+3. **Price on a date:** `date 'YYYY-MM-DD' between effective_from and coalesce(effective_to, current_date())`.
+4. **Pick a `price_channel`.** `In-Store` and `Digital` carry the same price (all 2,537 active
+   pairs identical on 2026-12-03, and Pulse's own `order_items.price` matched the Digital row on
+   50,926 of 50,926 lines), so "online vs in-store" is not a price difference. The third-party
+   apps (`DoorDash`, `UberEats`, `GrubHub`, `Postmates`, `Google`) and `Catering` are priced
+   separately. Never average across channels.
+5. **Prices vary by store.** A "chain price" is the most common active price across stores;
+   show the store count at each price rather than an average.
+6. **It is list price**, before modifier upcharges, discounts and combo allocation. Combo
+   components (Try 2, Kids Combo entrées) are not in the table; their value is the combo's.
+7. **Not every item has a row**: a week needs at least 5 lines with one price at 70% or more to
+   count, so very low-volume items may have no active row. Say so; do not fall back to the
+   master price silently.
+
+```sql
+-- current price of an item by store, one channel
+select
+h.store_id
+, h.store_name
+, h.price
+, h.effective_from
+, h.prior_price
+from `marketing-data-442316`.claude.item_price_history h
+where h.item_id = 642351124
+and h.price_channel = 'In-Store'
+and h.is_active
+order by h.store_id
+```
+
+```sql
+-- every price change for an item, chain view: how many stores moved, when, to what
+select
+h.price_channel
+, h.prior_price
+, h.price
+, min(h.effective_from) as first_store_date
+, max(h.effective_from) as last_store_date
+, count(distinct h.store_id) as stores
+from `marketing-data-442316`.claude.item_price_history h
+where h.item_id = 642351124
+and h.price_seq > 1
+group by 1, 2, 3
+order by first_store_date
+```

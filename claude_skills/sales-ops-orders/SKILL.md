@@ -127,7 +127,7 @@ Each file below is read when its trigger applies. Nothing below is optional once
 | [`references/payment_tender.md`](references/payment_tender.md) | the question is about how people pay (cash, card, wallets, split tenders) |
 | [`references/cohorts.md`](references/cohorts.md) | new customers, repeat rate, retention, lapsed or reactivated customers, or any cohort |
 | [`references/customer_attribute.md`](references/customer_attribute.md) | per customer: LTV, frequency, stores visited, win-back lists |
-| [`references/items.md`](references/items.md) | an item itself: launch date, price, status, catering-only, digital menu |
+| [`references/items.md`](references/items.md) | an item itself: launch date, status, catering-only, digital menu; **any price question** (current price, price on a date, price changes, store or channel price differences) — it routes to `claude.item_price_history` |
 | [`references/discounts.md`](references/discounts.md) | discounts, promotions, offers, employee meals, "what did we give away", tying discounts back to orders |
 | [`references/identity.md`](references/identity.md) | guest orders, loyalty identity coverage, or identified-% looks off |
 | [`references/incremental_build.md`](references/incremental_build.md) | you are the steward building or reloading a mart (not needed to answer questions) |

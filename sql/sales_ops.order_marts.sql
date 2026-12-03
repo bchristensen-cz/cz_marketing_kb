@@ -985,29 +985,34 @@ qualify countif(not g.is_hdr) over(c) > 0
 window c as (partition by g.combo_order_line_item_id)
 )
 , pos_base as (  -- base POS Try 2 price per store-day = most common 2-entree combo total; Brink gives each component half and puts the premium upcharge on top
-select p.store_id, p.business_date
-	, approx_top_count(round(p.pool, 2), 1)[offset(0)].value as base_pool
-from (select e.store_id, e.business_date, e.combo_order_line_item_id, sum(e.item_gross_sales) as pool
+select p.store_id, p.business_date, p.pool as base_pool
+from (select e.store_id, e.business_date, round(sum(e.item_gross_sales), 2) as pool
 		from e
 		where e.n_pos_components > 0 and e.n_ent = 2
-		group by 1,2,3) p
-group by 1,2
+		group by e.store_id, e.business_date, e.combo_order_line_item_id) p
+group by 1,2,3
+qualify row_number() over(partition by p.store_id, p.business_date order by count(*) desc, p.pool) = 1  -- '2026-12-03' deterministic: ties go to the lower total
 )
 , u as (
+select x.*
+	, if(x.up_raw > 2.00, 0, x.up_raw) as upcharge  -- '2026-12-03' steward cap: a charge over $2.00 is a full price, not a premium; it goes back into the pool
+from (
 select e.*
 	, case
 		when e.is_hdr then 0
 		when e.line_item_type = 'modifier' then greatest(coalesce(e.item_gross_sales, 0), 0)  -- digital: the entree's own charge is the upcharge
-		when e.n_ent = 2 and min(if(e.is_hdr, null, round(e.item_gross_sales - b.base_pool / 2, 2))) over(c) >= -0.02
+		when e.n_ent = 2 and countif(not e.is_hdr and e.item_gross_sales is null) over(c) = 0  -- '2026-12-03' a NULL sibling would let min() pass
+			and min(if(e.is_hdr, null, round(e.item_gross_sales - b.base_pool / 2, 2))) over(c) >= -0.02
 			and round(e.item_gross_sales - b.base_pool / 2, 2) > 0.02
 			then round(e.item_gross_sales - b.base_pool / 2, 2)  -- POS: above the even half split; 2023 one-sided pricing has no readable upcharge
-		else 0 end as upcharge
+		else 0 end as up_raw
 from e
 	left join pos_base b
 	on b.store_id = e.store_id
 	and b.business_date = e.business_date
 	and e.n_pos_components > 0
 window c as (partition by e.combo_order_line_item_id)
+) x
 )
 , w as (
 select u.*
@@ -1015,8 +1020,8 @@ select u.*
 	, sum(u.item_gross_sales) over(c) as pool_gross
 	, sum(u.item_net_sales) over(c) as pool_net
 	, if(u.is_hdr, 0,
-		if(countif(not u.is_hdr and coalesce(u.price, 0) <= 0) over(c) = 0
-			, safe_divide(u.price, sum(if(u.is_hdr, 0, u.price)) over(c))
+		if(countif(not u.is_hdr and coalesce(u.price, 0) - u.upcharge <= 0) over(c) = 0
+			, safe_divide(u.price - u.upcharge, sum(if(u.is_hdr, 0, u.price - u.upcharge)) over(c))  -- '2026-12-03' weight on regular price less the upcharge, so the premium is credited once
 			, coalesce(safe_divide(u.item_gross_sales - u.upcharge, sum(if(u.is_hdr, 0, u.item_gross_sales - u.upcharge)) over(c))
 				, 1 / countif(not u.is_hdr) over(c)))) as wt  -- ponytail: a combo with an unpriced entree keeps Brink's own split
 	, row_number() over(partition by u.combo_order_line_item_id order by u.is_hdr, u.price desc, u.order_item_id, u.item_id_seq_num) as rn
@@ -1031,7 +1036,7 @@ window c as (partition by w.combo_order_line_item_id)
 )
 , s as (
 select r.*
-	, case when r.rn = 1 then r.pool_gross - sum(r.gr) over(c) + r.gr else r.gr end as new_gross  -- leftover cents on the top-priced entree so the combo ties out
+	, case when r.rn = 1 then round(r.pool_gross - sum(r.gr) over(c) + r.gr, 2) else r.gr end as new_gross  -- leftover cents on the top-priced entree so the combo ties out
 from r
 window c as (partition by r.combo_order_line_item_id)
 )
@@ -1046,9 +1051,9 @@ select
 	, t.order_item_id
 	, t.item_id_seq_num
 	, t.line_item_type
-	, case when t.rn = 1 then t.pool_amount - sum(t.a) over(c) + t.a else t.a end as new_amount
+	, case when t.rn = 1 then round(t.pool_amount - sum(t.a) over(c) + t.a, 2) else t.a end as new_amount
 	, t.new_gross
-	, case when t.rn = 1 then t.pool_net - sum(t.n) over(c) + t.n else t.n end as new_net
+	, case when t.rn = 1 then round(t.pool_net - sum(t.n) over(c) + t.n, 2) else t.n end as new_net
 from t
 window c as (partition by t.combo_order_line_item_id)
 )

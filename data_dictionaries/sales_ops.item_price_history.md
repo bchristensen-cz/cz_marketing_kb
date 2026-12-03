@@ -10,7 +10,7 @@ today's price and is not always current (see the gotchas).
 - **Grain:** (`item_id`, `store_id`, `price_channel`, `price_seq`). Clustered on `item_id`, `store_id`.
 - **Coverage:** complete Mon-Sun weeks from 2018-08-13 to the Sunday before the run. Stores 1111 and 999 excluded.
 - **Size at first build (2026-12-02):** 271,335 rows, 102,047 current, 12,999 active (redeployed 2026-12-03 with `is_active` and the `IsCleared` filter; row count unchanged), 169,288 price changes, 1,118 items, 96 stores. Audited 2026-12-03: 0 FAIL, 119 re-derived rows matched on every field.
-- **Steward-only.** Not exposed in the `claude` dataset.
+- **Exposed to standard users** as the pass-through view [`claude.item_price_history`](claude.item_price_history.md) (2026-12-03).
 
 ## The rule
 

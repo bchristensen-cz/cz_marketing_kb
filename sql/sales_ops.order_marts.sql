@@ -995,7 +995,7 @@ qualify row_number() over(partition by p.store_id, p.business_date order by coun
 )
 , u as (
 select x.*
-	, if(x.up_raw > 2.00, 0, x.up_raw) as upcharge  -- '2026-12-03' steward cap: a charge over $2.00 is a full price, not a premium; it goes back into the pool
+	, if(x.up_raw >= 0.5 * x.price, 0, x.up_raw) as upcharge  -- '2026-12-03' steward cap: a charge at or above half the entree's regular price is a full price, not a premium; it goes back into the pool (2023 premiums run to 42%, the 2026-05-05/06 full prices 80%+)
 from (
 select e.*
 	, case

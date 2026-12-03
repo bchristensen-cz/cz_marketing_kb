@@ -425,7 +425,7 @@ nothing about which address is "right".
   2026-08-17.** The build now stamps `'Catering'` on pulse-flagged and store-50 orders too, so the
   two select identical sets. Use `revenue_category` for channel reporting, `is_catering` to include
   or exclude catering as a business line; they will agree.
-- `revenue_category = 'Other'` is a catch-all (~5 orders/yr) — safe to ignore.
+- `revenue_category = 'Other'` is **not** small (corrected 2026-12-03 by the item_price_history audit): it holds the pre-2023 POS destinations `NOT USED For Here` / `Take Out` / `Pickup` / `Delivery` (~3.4M orders a year 2019-2022, 12.6M `For Here` in all) and `DT Order` (33.5K, 2023-2026, POS). Treat it as In-Store for any pre-2023 channel question; `sales_ops.item_price_history` folds it into `In-Store`.
 - Deduped on `brink_order_id` at build (latest insertion job wins) — but see the pulse fan-out defect above.
 
 ## Build-script notes

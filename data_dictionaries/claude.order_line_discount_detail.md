@@ -176,6 +176,7 @@ them over 90 days carry $82,441.99 of gift cards and **$0.00 of discount**. The 
 | `discount_name` | STRING | Best available name: sessionM → Pulse item → `item_name` |
 | `root_offer_id` | STRING | sessionM root offer id. NULL for non-offer discounts. **⚠️ Mixed case — UPPERCASE on the sessionM arm, lowercase on the Pulse arm. `upper()` both sides of any join to `claude.loyalty_offer_usage`** (see earned/given below) |
 | `offer_name` | STRING | sessionM offer name. NULL for non-offer discounts |
+| `discount_description` | STRING | **View only.** `coalesce(offer_name, discount_name)`: the offer name when there is one, else the discount name. Appended last. Not on the `sales_ops` table. Documented 2026-12-04 (was live before the repo knew) |
 
 **`description` is deliberately not exposed.** On team-member discount lines it can carry an
 employee's personal name (see the `order_lines` dictionary). It stays in the build CTE only.

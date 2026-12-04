@@ -17,8 +17,11 @@
 --      compared to someone else's.
 --
 -- ACCESS: sales_ops already carries {dataset: claude, targetTypes: [VIEWS]} in its access
--- list, so no new authorized-dataset grant is required here — unlike
--- claude.order_payment_tender, which reads pulse/brink and needed one.
+-- list, so no new authorized-dataset grant is required here.
+--
+-- Synced to the deployed view_definition 2026-12-04. The live view had two changes the
+-- repo never got: the discount_description column (offer name, else discount name) and
+-- the store_id not in (1111, 999) filter.
 --
 -- ⚠️ `select * except(...)` is EXPANDED AND FROZEN at view-creation time. If a column is
 -- added to or renamed on sales_ops.order_line_discount_detail, this view keeps advertising the old
@@ -35,9 +38,11 @@ create or replace view `marketing-data-442316`.claude.order_line_discount_detail
 select
   dd.* except(revenue_category)
 , case when dd.is_catering = true then 'Catering' else dd.revenue_category end as revenue_category
+, coalesce(dd.offer_name, dd.discount_name) as discount_description
 from `marketing-data-442316`.sales_ops.order_line_discount_detail dd
 where 1=1
 and dd.business_date >= date_trunc(date_sub(current_date, interval 3 year), year)
+and dd.store_id not in (1111,999)
 ;
 
 

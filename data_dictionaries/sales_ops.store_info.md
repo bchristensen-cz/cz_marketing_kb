@@ -4,13 +4,14 @@
 and weather cluster. Join it to any order/line table on `store_id` to break results out by
 geography.
 
-- **Grain:** one row per `store_id`. **101 rows, 101 distinct ids** (verified 2026-09-15).
+- **Grain:** one row per `store_id`. **102 rows, 102 distinct ids** (verified 2026-12-04).
   Enforced by guard 7a, not by a primary key.
 - **Size:** ~15 KB. No partition column; full scans are fine and the "always filter the
   partition" rule does not apply here. Filter the partition column on the table you join it to.
 - **Source feed:** **`brink.gblStore`** (changed 2026-09-15, was `staging.store_info`).
 - **Build script:** [`sql/sales_ops.store_info.sql`](../sql/sales_ops.store_info.sql),
-  scheduled daily. Maintenance statements first, guards last.
+  scheduled daily at 12:00 UTC (05:00 MST / 06:00 MDT). Maintenance statements first, guards last.
+  In MST it finishes about a minute before the 05:02 MT order marts run that reads it.
 - **Documented:** 2026-07-30. Rewritten 2026-09-15 for the `gblStore` source swap and the
   two newly derived columns.
 
@@ -27,8 +28,8 @@ geography.
 | `store_phone` | INT64 | Stored as INT64, so a leading zero would be lost. Cast to STRING to display. Fed but transformed, see below |
 | `store_short_name` | STRING | `store_name` with a leading `Zupas ` stripped. **Derived since 2026-09-15** (step 6), is-null only |
 | `store_tz` | STRING | Abbreviation (`MDT`, `CT`, ...), 6 distinct. **Prefer `timezone_name`**, abbreviations mix DST and standard forms |
-| `store_open_date` | DATE | 2004-10-01 to 2026-08-14. **First business date with more than 150 orders**, not a lease or announcement date. NULL on 9 rows. Do not build store-age cohorts on it without checking coverage |
-| `is_comp_store` | INT64 | 1 = comp (77), 0 = not (24). **INT64, not BOOL**: write `si.is_comp_store = 1`, never `= true`. **Derived from `store_open_date` since 2026-09-15**, no longer read from the feed |
+| `store_open_date` | DATE | 2004-10-01 to 2026-11-06. **First business date with more than 150 orders**, not a lease or announcement date. NULL on 7 rows (0, 101, 113, 114, 195, 901, 9001; 2026-12-04). Do not build store-age cohorts on it without checking coverage |
+| `is_comp_store` | INT64 | 1 = comp (77), 0 = not (25). **INT64, not BOOL**: write `si.is_comp_store = 1`, never `= true`. **Derived from `store_open_date` since 2026-09-15**, no longer read from the feed |
 | `store_comp_date` | DATE | **The date the store enters the comp base.** Always a January 1st. **Derived since 2026-09-15** (step 2), previously hand-maintained. See the comp section, this is the most-forked definition in the KB |
 | `latitude` | FLOAT64 | **Filled from `pulse.locations.lat` since 2026-10-13** (step 4b, fill-only, keyed `brink_id = store_id`). Older values are hand geocodes. NULL on 3 rows, all non-stores (0 / 901 / 9001) |
 | `longitude` | FLOAT64 | Same, from `pulse.locations.long`. Step 4b writes **both** from one pulse row. Guard 7d requires both |
@@ -143,7 +144,8 @@ order volume, then open date, then comp date, then comp flag. `store_open_date` 
 a store cleared **150 orders**, which is a traffic threshold, not an opening. If a store has a
 slow soft-open week, its open date lands later, and its comp date moves with it. A store with a
 NULL open date gets a NULL comp date and `is_comp_store = 0`, which is why Corporate 101, the two
-kiosks and pre-opening Tooele all read as non-comp.
+kiosks and pre-opening Polaris (195, two orders so far, 2026-10-27 and 2026-12-03, no open date yet) all read as
+non-comp. (Tooele, the pre-opening example until then, opened 2026-10-22.)
 
 **2. Step 2 uses `current_date()` with no timezone, everywhere else uses `America/Denver`.**
 `current_date()` is UTC, so on December 31 the comp flag flips about **7 hours early**, at
@@ -232,12 +234,14 @@ cluster**, and sanity-check that `store_zip` resolves to the same state as `stor
 - **`row_number()` is evaluated after `having`**, so `rn = 1` is the first date that *cleared* the
   150-order threshold, not the first date the store appears in `order_customer`. Verified
   2026-09-10.
-- **Split-timezone states are deliberately absent from the step-4 map.** Northern Idaho is
-  Pacific, El Paso is Mountain, and Oregon, the Dakotas, Kansas, Nebraska, Florida, Michigan,
-  Indiana, Kentucky and Tennessee are all split. A store in one of those stays NULL and trips
-  guard 7b rather than being guessed an hour wrong: a wrong-but-populated timezone is worse than a
-  NULL, because `order_timestamp_utc` then looks fine. Verified 2026-09-10 that the current estate
-  is safe at state level (all 7 Idaho stores are southern; the single Texas store is McKinney/DFW).
+- **The step-4 map is state-level, and two mapped states are split.** Idaho (to
+  `America/Denver`) and Texas (to `America/Chicago`) are in the map, so a northern-Idaho or El Paso
+  store would be stamped an hour wrong with no guard failure: a wrong-but-populated timezone is
+  worse than a NULL, because `order_timestamp_utc` then looks fine. Safe today (all 7 Idaho stores
+  are southern; the single Texas store is McKinney/DFW; verified 2026-09-10, map re-read
+  2026-12-04). Add a city-level row before opening in either area. States not in the map at all
+  (Oregon, the Dakotas, Kansas, Nebraska, Florida, Michigan, Indiana, Kentucky, Tennessee) stay
+  NULL and trip guard 7b.
 - **The feed's `State` is a full state name** (`Utah`, `Arizona`), which is what the step-4 map
   joins on, so the source swap did not break the timezone derivation. Confirmed 2026-09-15. One
   feed row has a NULL state: store 0 `Company`.
@@ -262,14 +266,11 @@ cluster**, and sanity-check that `store_zip` resolves to the same state as `stor
   rule reproduces all 94 existing values exactly, 0 misses (verified 2026-09-10). The `nullif`
   guards a store named exactly `Zupas`, which would otherwise be written as an empty string.
 
-> **📋 Deploy status, 2026-09-15.** The `gblStore` version of this script had **not yet run** as of
-> this writing: no job in the last 7 days reads `brink.gblStore` in an `INSERT`/`UPDATE`/`SCRIPT`
-> statement. The previous `staging.store_info` build **last ran 2026-09-11** (89 jobs over 30 days,
-> zero failures) and has not run since, so **the store dimension has had no scheduled maintenance
-> for several days**. Nothing is currently broken by that: the feed has **0 stores to insert**
-> tonight and every derived column is populated on every trading store. Verify the first run lands,
-> and remember that repo and deployed text drift in both directions, so read the job text rather
-> than the table.
+> **📋 Deploy status (2026-12-04).** The `gblStore` script runs daily at 12:00 UTC (05:00 MST /
+> 06:00 MDT), 15 of 15 recent runs clean, all four guards pass, and the deployed text is
+> byte-identical to `sql/sales_ops.store_info.sql`. (On 2026-09-15 it had not yet run; that gap is
+> closed.) Repo and deployed text drift in both directions, so read the job text rather than the
+> table when in doubt.
 
 > **✅ RESOLVED 2026-08-20: the `timezone_name` hole, and what it cost.** Six stores (191, 192,
 > 196, 197, 198, 199) had no `timezone_name`, and both order marts build
@@ -281,9 +282,9 @@ cluster**, and sanity-check that `store_zip` resolves to the same state as `stor
 > is now guard 7b. Asana 1217684772713570.
 >
 > **⚠️ The fix is not retroactive.** `order_timestamp_utc` is materialized in the order marts, so
-> historical rows stay NULL until a reload passes over their `business_date`. The daily run
-> restates only the last **8 days**, so after populating a timezone, either force a reload of the
-> affected dates or expect the gap to persist for up to a week. Re-check
+> historical rows stay NULL until a reload passes over their `business_date`. Since 2026-09-08 the
+> 05:02 MT run of the order marts reloads full history, so a timezone fix propagates on the next
+> 05:02 run; intraday runs reload today only. Still re-check
 > `countif(order_timestamp_utc is null)` rather than assuming the dimension fix propagated.
 
 > **Superseded 2026-10-13: `pulse.locations` is the warehouse source** (`lat` / `long` keyed on
@@ -328,21 +329,23 @@ There is **no `market`, `region`, `dma`, or `metro` column anywhere in `sales_op
 against `INFORMATION_SCHEMA.COLUMNS`. When a user asks for anything "by market," group by
 `si.store_state` and **say in the answer that market = state**.
 
-Footprint as of **2026-09-15** (all 101 rows; "trading" = took an order in the last 7 days):
+Footprint as of **2026-12-04** (all 102 rows; "trading" = took an order in the last 7 days;
+Utah, Arizona and Ohio rows re-measured 2026-12-04, the other rows and all city counts carried
+from 2026-09-15):
 
 | `store_state` | Stores | Cities | Comp | Trading (7d) |
 |---|---|---|---|---|
-| Utah | 36 | 29 | 30 | 30 |
-| Arizona | 18 | 9 | 11 | 16 |
+| Utah | 36 | 29 | 30 | 31 |
+| Arizona | 18 | 9 | 11 | 18 |
 | Minnesota | 12 | 11 | 10 | 12 |
 | Nevada | 9 | 2 | 8 | 9 |
 | Wisconsin | 8 | 7 | 5 | 7 |
 | Idaho | 7 | 5 | 5 | 7 |
 | Illinois | 6 | 6 | 6 | 6 |
-| Ohio | 3 | 1 | 2 | 3 |
+| Ohio | 4 | 1 | 2 | 4 |
 | Texas | 1 | 1 | 0 | 1 |
 | *(blank)* | 1 | 1 | 0 | 0 |
-| **Total** | **101** | | **77** | **91** |
+| **Total** | **102** | | **77** | **95** |
 
 Caveats to state when they matter: **Utah is over a third of the footprint** across 29 cities
 from Logan to St George, so a single "Utah" row hides most of the geographic variation.
@@ -354,8 +357,8 @@ open KB gap; do not invent one per-session.
 - **Column names are not the obvious ones.** It is `store_state`, not `state`; `store_city`,
   `store_zip`, `store_address`, `store_short_name`. Guessing `state` failed an analyst session
   2026-07-24.
-- **`count(*)` is not "how many stores do we have."** 101 rows includes non-store rows, corporate,
-  two kiosks and pre-opening stores. **91 stores traded in the last 7 days**; for a store count,
+- **`count(*)` is not "how many stores do we have."** 102 rows includes non-store rows, corporate,
+  two kiosks and pre-opening stores. **95 stores traded in the last 7 days** (2026-12-04); for a store count,
   count distinct `store_id` on `order_customer` over the window in question.
 - **6 rows are not stores**: `0` (`Company`, every field blank), `101` (`Zupas Corporate`),
   `113` / `114` (mall kiosks), `901` (`Zupas Lab2`), `9001` (`Zupas automation test`). All six
@@ -374,11 +377,11 @@ open KB gap; do not invent one per-session.
   lets it back in. Store `999` is likewise absent.
 - **`is_comp_store` is INT64.** `= true` fails with a type error, the same trap as the legacy
   `iscatering` column.
-- **`store_open_date` is NULL on 9 rows**, and it is a *first busy day*, not an opening. Check
+- **`store_open_date` is NULL on 7 rows** (2026-12-04), and it is a *first busy day*, not an opening. Check
   coverage before using it for new-store / mature-store splits, and never use it as a comp proxy.
 - **`store_comp_date` is NULL wherever `store_open_date` is NULL.** A point-in-time comp filter
   therefore excludes those rows silently, which is correct (they are not comp) but worth stating.
-- **9001 is in the mart but no longer in the feed.** The feed has 100 distinct ids, the mart 101.
+- **9001 is in the mart but no longer in the feed.** The feed has 101 distinct ids, the mart 102 (2026-12-04).
   Rows are never deleted, so a retired store stays here forever.
 
 ## Join pattern

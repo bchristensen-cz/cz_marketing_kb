@@ -7,7 +7,7 @@
 | Who can read it | `jspach@cafezupas.com` (customer-service lookups), `social-capis-job@` (CAPI uploads), `braze-cloud-data-ingestion@` (CDI), `dbeaver-bigquery@` (tkxel), `cz-dashboard-sched@` (nightly Braze email bridge), the steward. `cz-dashboard-deploy@` holds `metadataViewer` only, enough for `create or replace procedure` to resolve the view |
 | Who cannot | every other `claude` dataViewer. `Access Denied` on `claude_pii` is the expected answer for a standard user, not a bug to route around |
 | Authorized datasets | `sales_ops` and `claude` authorize `claude_pii` (its views read them); `claude_pii` authorizes `claude` (`claude.order_customer` projects `claude_pii.order_customer`) |
-| Objects | `claude_pii.order_customer` (view, 81 columns), `claude_pii.loyalty_user` (table, 28 columns, rebuilt 04:30 MT) |
+| Objects | `claude_pii.order_customer` (view, 81 columns), `claude_pii.loyalty_user` (table, 28 columns, rebuilt 10:30 UTC = 03:30 MST / 04:30 MDT) |
 
 ## `claude_pii.order_customer`
 
@@ -24,7 +24,7 @@ The one body of the order view: `sql/claude_pii.order_customer.sql`. Everything 
 
 ## `claude_pii.loyalty_user`
 
-The full identity spine, written first by the 04:30 scheduled query `claude loyalty_user update`; `claude.loyalty_user` is `select * except(full_email, email, first_name, last_name)` of it. Column meanings are in `claude.loyalty_user.md`. Use `full_email` for SessionM identity matching, `email` for comms, `email_hash` to join the redacted tables.
+The full identity spine, written first by the scheduled query `claude loyalty_user update` at 10:30 UTC (03:30 MST / 04:30 MDT); `claude.loyalty_user` is `select * except(full_email, email, first_name, last_name)` of it. The schedule is pinned to UTC, so in standard time it runs before the 04:07 MT SessionM merge and reads the previous morning's extract (verified 2026-12-04). Column meanings are in `claude.loyalty_user.md`. Use `full_email` for SessionM identity matching, `email` for comms, `email_hash` to join the redacted tables.
 
 ## Rules
 
@@ -38,7 +38,7 @@ The full identity spine, written first by the 04:30 scheduled query `claude loya
 
 | Consumer | Change |
 |---|---|
-| `sales_ops.customer_attribute` (05:20 scheduled query) | reads `claude_pii.order_customer` |
+| `sales_ops.customer_attribute` (scheduled query, 11:20 UTC = 04:20 MST / 05:20 MDT) | reads `claude_pii.order_customer` |
 | `cz-dashboard` `refresh_daily` (06:00) | the two `bz_orders` blocks read `claude_pii.order_customer` (commit 78f3090) |
 | `social-capis-daily` Cloud Run job | env `BQ_ORDER_DATASET=claude_pii` |
 | Braze CDI `d:261016 \| n:athlete bowl` | its custom SQL must read `claude_pii.order_customer` (edited in Braze, not in this repo) |

@@ -2,7 +2,7 @@
 
 > ## ✅ LIVE since 2026-07-29 — but read the upstream defect warning first
 >
-> Deployed as a scheduled query running **daily at 5am MT**. The 2026-07-29 09:40 MT build was
+> Deployed as a scheduled query running **daily at 5am MT** (now 11:20 UTC, see Refresh). The 2026-07-29 09:40 MT build was
 > a one-off manual kickoff at deploy time; **the schedule's first automatic run is
 > 2026-07-30 05:00 MT.** That build produced `attribute_asof_date = 2026-07-28`,
 > 1,375,117 rows, 687 MB, and reconciles exactly to `order_customer` (see Validation).
@@ -51,13 +51,13 @@ Two consumers:
 | Property | Value |
 |---|---|
 | Grain | 1 row per `mapped_cust_id` where `customer_type = 'person'` |
-| Row count | **1,375,117** · 687 MB (build of 2026-07-29) |
+| Row count | **1,412,094** (build of 2026-12-04; 1,375,117 · 687 MB on 2026-07-29) |
 | Partitioned by | none — it's a ~1.4M-row dimension, partitioning buys nothing |
 | Clustered by | `mapped_cust_id` |
-| Refresh | **Daily at 05:20 MT** (moved from 05:00 on 2026-09-08), full `create or replace`. Deliberately after the **05:02** `order_customer` + `order_sequence` full rebuild, which itself follows the 04:07 SessionM merge — see Gotchas and `sales_ops.order_customer.md` § "SessionM loads once per day". |
+| Refresh | **Daily at 11:20 UTC** (04:20 MST / 05:20 MDT), full `create or replace`. The config is UTC-anchored. In daylight time it runs after the 05:02 MT `order_customer` + `order_sequence` full rebuild, as intended (see `sales_ops.order_customer.md` § "SessionM loads once per day"). **In standard time (since 2026-11-01) it runs 42 minutes before that rebuild, so the `attribute_asof_date` day is almost entirely missing** (measured 2026-12-04: 96 customers with `last_order_date` = 2026-12-03 against 10,550 in the mart). Treat every column as one day older than `attribute_asof_date` until the schedule is moved to 12:20 UTC or pinned to America/Denver. |
 | Cost | ~3.6 GB scanned / ~1,840 slot-seconds on the 2026-09-18 test build (the Braze session CTE adds ~0.45 GB; the `event_date` filter on the scripting variable prunes correctly, verified by bytes billed) ≈ $0.02/run |
 | Source build script | `sql/sales_ops.customer_attribute.sql` |
-| Upstream | `claude.order_customer` (the view) since 2026-09-08 — it supplies `mapped_cust_id` / `customer_type` from `sales_ops.order_sequence` after the identity rework moved those columns off `sales_ops.order_customer`. Before 2026-09-08: `sales_ops.order_customer` only. **Since 2026-09-18 also `braze.app_sessionstart`** (trailing 90 days, `workspace = 'cafe_zupas'`, `platform in ('ios', 'android')`) for the app-user columns, and `pulse.customers` for the demographics. |
+| Upstream | `claude_pii.order_customer` (the full view) since 2026-10-27; `claude.order_customer` from 2026-09-08 to 10-26. The view supplies `mapped_cust_id` / `customer_type` from `sales_ops.order_sequence` after the identity rework moved those columns off `sales_ops.order_customer`. Before 2026-09-08: `sales_ops.order_customer` only. **Since 2026-09-18 also `braze.app_sessionstart`** (trailing 90 days, `workspace = 'cafe_zupas'`, `platform in ('ios', 'android')`) for the app-user columns, and `pulse.customers` for the demographics. |
 
 ## Why full rebuild, not MERGE
 
@@ -82,8 +82,8 @@ filtering *before* does. Same principle, opposite conclusion, because the grain 
 > `sales_ops.order_sequence`, so the build now reads **`claude.order_customer`**, the view that joins the
 > two (and `loyalty_user`, and this table itself — a self-reference that is fine in a `create or replace`
 > because the view reads the previous snapshot). The reasoning below about *why order_sequence alone is
-> not enough* still holds; the base is just the joined view now. Refresh moved to 05:20 MT so it runs after
-> the 05:02 full rebuild of both tables. First run on the new chain: 2026-09-09 05:20, `attribute_asof_date`
+> not enough* still holds; the base is just the joined view now. Refresh moved to 05:20 MDT (11:20 UTC) so it
+> runs after the 05:02 full rebuild of both tables; that order holds in daylight time only (see Refresh). First run on the new chain: 2026-09-09 05:20, `attribute_asof_date`
 > 2026-09-08, 1,331,693 rows.
 
 `order_sequence` is the intuitive base — it already holds `lifetime_customer_order_count` —
@@ -133,7 +133,7 @@ begins in March 2023, which is itself worth knowing when presenting `first_order
 ### Lifetime volume
 | Column | Type | Description |
 |---|---|---|
-| `lifetime_order_count` | INT64 | All person orders, store 1111 excluded, catering **included**. **The canonical lifetime-orders metric** as of 2026-07-29 — `order_sequence.lifetime_customer_order_count` was dropped in favour of this. Not identical to the old column (person-only, no store 1111, as-of yesterday); see `sales_ops.order_sequence.md`. |
+| `lifetime_order_count` | INT64 | All person orders, stores 1111 and 999 excluded, catering **included**. **The canonical lifetime-orders metric** as of 2026-07-29, `order_sequence.lifetime_customer_order_count` was dropped in favour of this. Not identical to the old column (person-only, no store 1111, as-of yesterday); see `sales_ops.order_sequence.md`. |
 | `lifetime_catering_order_count` | INT64 | Subset where `is_catering = true`, so downstream can net catering out. |
 | `lifetime_guest_order_count` | INT64 | Subset where `is_guest_order = true` — a **first-party digital** order placed without a loyalty account. Rebuilt 2026-07-29 on the corrected `is_guest_order`; the previous values were derived from a column that actually meant "POS order" and were wrong for every customer. **Do not reconcile this against a naive `countif(is_guest_order)` over the whole mart** — see the gotcha. |
 
@@ -255,7 +255,7 @@ assumption breaks and the array will double-count that store — re-run the chec
 Anchored on `attribute_asof_date`: `business_date > attribute_asof_date - N`.
 
 **`attribute_asof_date` is the day *before* the build runs** (steward decision 2026-07-28).
-The job runs at 5am MT and stores don't open until ~10am, so anchoring on the run date would
+The job runs early morning MT (11:20 UTC) and stores don't open until ~10am, so anchoring on the run date would
 make `orders_l30` cover 29 real business days plus an empty stub — and a mid-afternoon
 re-run would silently produce different numbers. Anchoring to the last complete business day
 makes every window whole-day and independent of run time. So a build on 2026-07-28 carries
@@ -474,13 +474,19 @@ select
 , round(sum(oc.net_sales), 2) as net_sales
 , countif(oc.business_date > date_sub(date '2026-07-28', interval 30 day)) as orders_l30
 , countif(oc.business_date > date_sub(date '2026-07-28', interval 365 day)) as orders_l365
-from `marketing-data-442316`.sales_ops.order_customer oc
+from `marketing-data-442316`.claude_pii.order_customer oc
 where 1=1
 and oc.business_date between date '2018-08-07' and date '2026-07-28'   -- = attribute_asof_date
-and oc.store_id <> 1111
+and oc.store_id not in (1111, 999)
 and oc.mapped_cust_id is not null
 and oc.customer_type = 'person'
 ```
+
+Source is `claude_pii.order_customer`, the build's own source since 2026-10-27:
+`mapped_cust_id` and `customer_type` left `sales_ops.order_customer` on 2026-09-08, so the
+query no longer runs against the base table. The deployed store filter is `not in (1111, 999)`.
+While the build fires before the 05:02 MT mart rebuild (see Refresh), expect the
+`attribute_asof_date` day itself to be short.
 
 ## ✅ Upstream defect: SessionM identity loss (found 2026-07-29, FIXED)
 
@@ -549,11 +555,14 @@ Check it the moment the run lands:
 select
   oc.business_date
 , countif(oc.sm_external_user_id is not null) as sm_linked
-, countif(oc.customer_type = 'person') as person_orders
+, countif(os.customer_type = 'person') as person_orders
 from `marketing-data-442316`.sales_ops.order_customer oc
+	left join `marketing-data-442316`.sales_ops.order_sequence os
+	on os.brink_order_id = oc.brink_order_id
+	and os.business_date = oc.business_date
 where 1=1
 and oc.business_date between date '2026-07-20' and date '2026-07-29'
-and oc.store_id <> 1111
+and oc.store_id not in (1111, 999)
 group by 1
 order by 1
 ```
@@ -582,9 +591,9 @@ Live build (2026-07-29): 1,375,117 customers / 7,181,272 orders / $214,426,387.4
 
 Audited 2026-07-29. In rough order of how much they move the number:
 
-1. **Reload restatement.** The 4am `order_customer` job rewrites the last 8 days (5 weeks on
-   Mondays, ~13 months on the 1st) and **recomputes `customer_type` and `mapped_cust_id` for
-   every rewritten row**. An order can gain or lose identity, or reclassify person ↔ aggregator,
+1. **Reload restatement.** The 05:02 MT run of the chained order-marts query reloads full
+   history every day (since 2026-09-08) and **recomputes `customer_type` and `mapped_cust_id`
+   for every order**. An order can gain or lose identity, or reclassify person ↔ aggregator,
    changing two customers' counts at once. This is by design.
 2. **Voided orders leave entirely.** The build keeps only orders with item gross or net > 0, so
    an order fully voided after the fact disappears rather than going to zero.
@@ -624,7 +633,7 @@ first** — that's the mistake made here.
   dollar share is not — a spend tier that includes catering puts catering accounts in every top
   band.
 - **⚠️ Reconciling this table against `order_customer` requires the build's WHERE clause
-  verbatim** — `customer_type = 'person'` **and** `store_id <> 1111`, over
+  verbatim**, `customer_type = 'person'` **and** `store_id not in (1111, 999)`, over
   `business_date between '2018-08-07' and attribute_asof_date`. Omit either filter and you
   manufacture phantom mismatches.
 
@@ -647,17 +656,18 @@ first** — that's the mistake made here.
 - **`days_since_last_order` is measured from `attribute_asof_date`, not from today.** On a
   healthy build that's off by one day from "now"; on a stale build it's off by however long
   the build has been broken.
-- **Build ordering matters — 5am is not arbitrary.** `order_customer`'s 4am job runs
-  `delete … where business_date >= start_date` then `insert`. A build that lands inside that
-  window aggregates a partially-deleted table and silently undercounts recent orders with no
-  error. If the 4am job ever slows down or the 5am slot moves earlier, this breaks quietly.
-  The reconciliation query above is the detector.
-- **`order_customer` restates history, so this table's numbers move.** The 4am reload
-  rewrites the last 8 days (5 weeks on Mondays, ~13 months on the 1st). A customer's
-  `lifetime_order_count` can therefore change without them ordering. Don't cache these values
-  downstream and expect them to tie.
-- The known `order_customer` grain defect (`brink_order_id` 2279778269187 has two rows)
-  inflates one customer's lifetime count by 1. Clears on the next `order_customer` rebuild.
+- **Build ordering matters.** The order marts full-history run is 05:02 to 05:09 MT, inside
+  per-mart transactions, and it is the run that gives yesterday's orders their identity
+  (intraday runs carry almost no `mapped_cust_id`). This build must start after it commits. A
+  build that fires before 05:02 MT reads the previous run's marts and is missing almost all of
+  the `attribute_asof_date` day. That is the state since 2026-11-01 (see Refresh): the
+  staleness check on `attribute_asof_date` still passes, so count customers with
+  `last_order_date = attribute_asof_date` instead (about 10,000 on a healthy trading day, 96 on
+  2026-12-04).
+- **`order_customer` restates history, so this table's numbers move.** The 05:02 MT run of the
+  chained order-marts query reloads full history every day and recomputes `mapped_cust_id` /
+  `customer_type` for every order. A customer's `lifetime_order_count` can therefore change
+  without them ordering. Don't cache these values downstream and expect them to tie.
 
 ## Roadmap
 

@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Type | **Table** since 2026-09-01 (was a view 2026-07-28 → 08-31). No partition column — 1.80M rows, 367 MB, full scans are cheap. Recommended `cluster by sm_external_user_id` (in the repo script; confirm it is in the scheduled query) |
-| Refresh | Scheduled query, daily **04:30 America/Denver**, after the SessionM load. Rows are as-of that morning's SessionM extract |
+| Type | **Table** since 2026-09-01 (was a view 2026-07-28 → 08-31). No partition column; 1.87M rows (1,865,101 on 2026-12-04), full scans are cheap. Clustered by `sm_external_user_id`, `email_hash`, `member_program` (`claude_pii.loyalty_user`: `sm_external_user_id`, `email`, `member_program`) |
+| Refresh | Scheduled query, daily **10:30 UTC** (03:30 MST / 04:30 MDT). The config is UTC-anchored. In daylight time it runs after the 04:07 MT SessionM merge and rows are as of that morning's extract. **In standard time it fires 37 minutes before the merge (since 2026-11-04, when the SessionM merge was moved back to 04:07 MT), so it reads the previous morning's extract** and rows are up to two days behind SessionM. Fix pending: move the config to 11:30 UTC or pin it to America/Denver |
 | Grain | **1 row per `sm_external_user_id`** (changed 2026-07-29 — was 1 row per `user_id`; see the duplicate-external-id gotcha) |
 | Upstream | `sessionM.users`, `sessionM.external_user_mappings`, `sessionM.tier_member_history`, `sessionM.tier_levels` |
 | Build script | `sql/claude.loyalty_user.sql` (moved out of `claude.loyalty_views.sql` 2026-09-01). **Since 2026-10-27 the same script writes two tables: `claude_pii.loyalty_user` (full) first, then this table as `select * except(full_email, email, first_name, last_name)` of it** |
@@ -42,9 +42,9 @@
 | `catering_tier_rank` | INTEGER | Numeric rank of the catering tier |
 | `catering_tier_joined_date` | DATE | When the member entered their current catering tier |
 | `individual_joined_date` | DATE | When the member entered the VIP program |
-| `was_ever_catering_member` | BOOLEAN | Has *any* catering tier row, current or exited. 90,124 members vs 89,943 current |
+| `was_ever_catering_member` | BOOLEAN | Has *any* catering tier row, current or exited. 96,461 members vs 96,442 current (2026-12-04 build; 90,124 vs 89,943 on 2026-07-29) |
 | `catering_first_joined_date` | DATE | First-ever catering tier join, across all stints |
-| `catering_last_exited_date` | DATE | Most recent catering tier exit. **Non-null does not mean lapsed** — 2,869 members have an exit date but only 181 are currently out; the rest exited and rejoined. For lapsed use `was_ever_catering_member and not is_catering_member` |
+| `catering_last_exited_date` | DATE | Most recent catering tier exit. **Non-null does not mean lapsed**, 2,869 members had an exit date and 181 were currently out on 2026-07-29 (3,360 and 19 on 2026-12-04); the rest exited and rejoined. For lapsed use `was_ever_catering_member and not is_catering_member` |
 | `created_date` | DATE | SessionM record creation |
 | `updated_date` | DATE | SessionM record last update |
 
@@ -95,10 +95,10 @@ Cost is not a reason to prefer it either: the prefix scan is 45 MB vs 136 MB for
 
 ## Gotchas
 
-- **Never use `email` as a match or join key — it is the STRIPPED address (renamed from `email_normalized` 2026-09-01).** 39,500 of the 90,161 stripped catering addresses collide with an existing individual account — that collision is precisely what the prefix exists to prevent. Feeding it into the CRM identity match (key = normalized email) would merge 39,500 catering accounts into personal ones and collapse the two loyalty programs into one person id. Match SessionM identity on `full_email` (or better, `sm_external_user_id`); use `email` for display, comms, and comparing to the order marts' `mapped_email`.
-- **⚠️ Guidance written before 2026-09-01 that says "match on `email`, not `email_normalized`" now means the opposite of what it says.** Read `email` there as today's `full_email`. Every `loyalty_*` view passes `lu.email` through, so since 2026-09-01 their `email` column is the stripped address too.
+- **Never use `email` as a match or join key, it is the STRIPPED address (renamed from `email_normalized` 2026-09-01).** 39,500 of the 90,161 stripped catering addresses collide with an existing individual account, that collision is precisely what the prefix exists to prevent. Feeding it into the CRM identity match (key = normalized email) would merge 39,500 catering accounts into personal ones and collapse the two loyalty programs into one person id. Match SessionM identity on `full_email` (or better, `sm_external_user_id`); use `email` for display, comms, and comparing to the order marts' `mapped_email`. `email` and `full_email` exist on `claude_pii.loyalty_user` only; on this table compare `email_hash` to `claude.order_customer.mapped_email_hash`.
+- **⚠️ Guidance written before 2026-09-01 that says "match on `email`, not `email_normalized`" now means the opposite of what it says.** Read `email` there as today's `full_email`. Until 2026-10-27 every `loyalty_*` view passed `lu.email` through; since then neither this table nor the views carry an address.
 - **Strip the prefix with an anchored regex, never `replace()` or `ltrim()`.** `replace(email,'cater_','')` mangles a legitimate `pat_cater_smith@x.com`; `ltrim(email,'cater_')` strips a *character set*, turning `cater_tracy@x.com` into `y@x.com`. Only `regexp_replace(email, r'^cater_', '')` is safe. Verified: 0 emails contain `cater_` anywhere but the start, 0 double prefixes, 0 prefixed rows missing an `@`.
-- **`00000000-0000-0000-DEAD-000000000000` is a tombstone sentinel in `tier_member_history`, not a person.** It carries 61 catering tier events. Excluded in this view; exclude it anywhere you join tier history directly.
+- **`00000000-0000-0000-DEAD-000000000000` is a tombstone sentinel in `tier_member_history`, not a person.** It carries 61 catering tier events. Excluded in this table; exclude it anywhere you join tier history directly.
 - **`member_program` is the catering/individual answer, not `point_account_name`.** The tier system is cleaner (3 members in both systems vs 264 holding both point accounts) and broader (89,940 catering members vs 43,030 with a catering point account — the account only appears once a member has points). See `claude.loyalty_points_balance.md` for the disagreement counts.
 - **The VIP program has a single flat tier level** (`Tier Level 1`), so there is no individual-side tier hierarchy to report. Only catering has Silver/Gold/Diamond. Don't offer "tier breakdown" for individual members.
 - **`member_program = 'both'` is a data-quality artifact**, not a real state (3 members). Exclude or call it out rather than reporting it as a segment.
@@ -135,14 +135,14 @@ Cost is not a reason to prefer it either: the prefix scan is 45 MB vs 136 MB for
 
   **The NULL trap in the fix:** BigQuery groups all NULLs into a single partition, so
   `partition by sm_external_user_id` without an escape collapses the 325 users with no
-  cafezupas mapping into one row. The view carries `or cz.external_user_id is null` for exactly
+  cafezupas mapping into one row. The build carries `or cz.external_user_id is null` for exactly
   this reason — don't remove it.
 
-- **6,791 members have more than one `cafezupas` external id.** The view picks the most recently updated. If exact identity matters, check `external_user_mappings` directly.
+- **6,791 members have more than one `cafezupas` external id.** The build picks the most recently updated. If exact identity matters, check `external_user_mappings` directly.
 - **Only the `cafezupas` external id type is used** (steward, 2026-07-28). `external_user_mappings` also holds ~1.33M `amperity` rows; they are deliberately not exposed.
 - `player_id` looks like a plausible join key and is not one — 48,064 of 211,541 order-mart ids match it by coincidence of range. Use `sm_external_user_id`.
 
-- **The view cannot cover users the upstream extract never sent.** **688 `user_id`s with real loyalty activity have no row in `sessionM.users`** (measured 2026-08-27), so they are absent from `loyalty_user` and from every `loyalty_*` view that joins it. Confirmed at the source: they are missing from the GCS `users` dumps themselves — the 2026-08-17→08-27 dumps loaded 30,155 of 30,155 ids with **0 drops**, and all 688 are absent from those dumps and from every daily dump over 2026-05-20→06-15. 523 have tier history and 500 have point accounts, so they are members, not test rows; 0 appear in `privacy_requests`. Because the `users` extract is delta-only with no full snapshot anywhere in the bucket, **this will not heal on its own** — it needs a SessionM re-export. Their offers still appear in `loyalty_offer_usage` with NULL identity columns.
+- **The table cannot cover users the upstream extract never sent.** **688 `user_id`s with real loyalty activity have no row in `sessionM.users`** (measured 2026-08-27), so they are absent from `loyalty_user` and from every `loyalty_*` view that joins it. Confirmed at the source: they are missing from the GCS `users` dumps themselves, the 2026-08-17→08-27 dumps loaded 30,155 of 30,155 ids with **0 drops**, and all 688 are absent from those dumps and from every daily dump over 2026-05-20→06-15. 523 have tier history and 500 have point accounts, so they are members, not test rows; 0 appear in `privacy_requests`. Because the `users` extract is delta-only with no full snapshot anywhere in the bucket, **this will not heal on its own**, it needs a SessionM re-export. Their offers still appear in `loyalty_offer_usage` with NULL identity columns.
 
 ## Open items
 

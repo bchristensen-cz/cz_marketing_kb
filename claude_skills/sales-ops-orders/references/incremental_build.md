@@ -43,7 +43,7 @@ Related traps in the same family:
 - **Wrap the `delete` + `insert` in `begin transaction; … commit transaction;`.** BigQuery
   scripts are **not** atomic. A failed insert after a committed delete leaves a hole the width
   of the reload window — returning **zeros, not an error** — and intraday runs that only cover
-  today won't heal it until the next 4am pass.
+  today won't heal it until the next 05:02 MT full-history run.
 - **A wide reload window is not a full rebuild.** Whatever sits before the widest window is
   frozen forever. On `order_line_discount_detail` that is **65.1% of rows (2,239,212 / −$15.6M)**. Since
   `order_lines` was restated across full history **three times in the month to 2026-08-14**,

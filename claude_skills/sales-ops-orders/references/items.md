@@ -8,8 +8,8 @@
 **Reach for this before writing your own `group by item_id` over `order_lines`.** If a question
 is about an *item* rather than about sales — what is it, what size, what does it cost, when did
 it launch, is it still selling, is it catering-only, is it on the app — the aggregate already
-exists and every session gets the same answer from it. One row per Brink `item_id`, 3,242 rows,
-rebuilt daily at 07:30 MT. Built on `sales_ops.item_daily` (item × day, partitioned on
+exists and every session gets the same answer from it. One row per Brink `item_id`, 3,260 rows
+(2026-12-04), rebuilt daily at 13:30 UTC (06:30 MST / 07:30 MDT). Built on `sales_ops.item_daily` (item × day, partitioned on
 `business_date`), which is also the right table for an item trend line.
 
 | Need | Column |
@@ -22,9 +22,11 @@ rebuilt daily at 07:30 MT. Built on `sales_ops.item_daily` (item × day, partiti
 | Sold as a modifier, not an item | `sold_as` |
 | Digital menu | `pulse_item_id`, `is_on_digital_menu`, `pulse_category_name` |
 
-`items.item_name` and `items.item_size` are **identical to the `order_lines` values** for the
-same id — verified on 548 of 548 ids sold in the trailing 45 days, zero mismatches — so the
-join is safe and no re-derivation is needed.
+`items.item_name` and `items.item_size` match the `order_lines` values for the same id on
+`item` and `modifier` lines, so the join on `item_id` is safe and no re-derivation is needed
+(2026-11-16 to 11-29: 0 size mismatches; 4 store-ambiguous ids / 14 lines differ on name at
+one or two stores). Fee, tip and gift-card ids are `Not Sized` here but `Not Applicable` on the line,
+so never join on (`item_id`, `item_size`) across those line types.
 
 Three things to know before using it:
 
@@ -63,7 +65,7 @@ them. Dictionaries: [`claude.items.md`](../../../data_dictionaries/claude.items.
 **Every menu-price question goes to `claude.item_price_history`**: what does X cost, what did it
 cost on a date, when did the price change, by how much, how prices differ by store or channel.
 One row per item x store x `price_channel` x price, with `effective_from` / `effective_to`,
-rebuilt Mondays 07:00 MT from the price actually rung on each sale line. Dictionary:
+rebuilt weekly on Mondays (schedule created 2026-12-02; first Monday run due 2026-12-07, so the fire time is not yet observed) from the price actually rung on each sale line. Dictionary:
 [`claude.item_price_history.md`](../../../data_dictionaries/claude.item_price_history.md).
 
 Do **not** answer price from any of these:

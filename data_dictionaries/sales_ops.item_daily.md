@@ -5,11 +5,12 @@
 without re-scanning the line fact. Also usable directly for item trend questions.
 
 - **Grain:** one row per (`item_id`, `business_date`). 1,314,070 rows, 2018-08-13 → today
-  (verified 2026-09-14).
+  (verified 2026-09-14); 1,344,366 rows on 2026-12-04.
 - **Partition:** `business_date`. **Clustered** on `item_id`. Filter the partition.
-- **Build:** [`sql/sales_ops.items.sql`](../sql/sales_ops.items.sql) statement 1, daily 07:30
-  America/Denver. Sunday reloads full history from 2018-08-07 (40.58 GiB); Mon-Sat is a
-  trailing 8-day `delete` + `insert` inside a transaction (~1 GiB).
+- **Build:** [`sql/sales_ops.items.sql`](../sql/sales_ops.items.sql) statement 1, daily 13:30 UTC
+  (06:30 MST / 07:30 MDT; the config is pinned to UTC). Sunday reloads full history from
+  2018-08-07 (40.58 GiB on 2026-09-14, 46.42 GiB on 2026-11-29); Mon-Sat is a trailing 8-day
+  `delete` + `insert` inside a transaction (about 0.3 GiB).
 - **Documented / deployed:** 2026-09-14.
 
 ## ⚠️ 2026-11-04: category units need `units_combo_modifier` (D-053)
@@ -94,4 +95,4 @@ partitions on both tables before changing anything.
 
 Mon-Sat only the trailing 8 days are rebuilt. If `order_lines` is restated outside that window,
 this table stays stale until the Sunday full reload repairs it. That is the accepted trade
-(steward call 2026-09-14): 40.58 GiB once a week rather than every day.
+(steward call 2026-09-14): 40.58 GiB once a week rather than every day (46.42 GiB by 2026-11-29).

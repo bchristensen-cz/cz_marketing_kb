@@ -15,7 +15,7 @@ select
 from `marketing-data-442316`.pulse.orders po
 where 1=1
 and po.brink_order_id > 0
-and po.is_catering = false
+and po.is_catering = 0
 qualify row_number() over(partition by po.brink_order_id order by po.id desc) = 1
 )
 
@@ -31,7 +31,7 @@ select
 	end as is_sys_acct_email
 from `marketing-data-442316`.pulse.customers c
 where 1=1
-and c.is_catering = false
+and c.is_catering = 0
 )
 
 , orders as (
@@ -59,12 +59,12 @@ and lower(trim(oc.email)) not like '%outdoor%@cafezupas.com'
 , auth_acct as (
 select
   o.email
-, o.customer_id as acct_id
+, cast(o.customer_id as int64) as acct_id  -- int64: pulse ids are NUMERIC; mapped_cust_id is INT64 downstream (dashboard, KB)
 , o.acct_email
 , count(distinct o.customer_id) over(partition by o.email) as auth_acct_id_count
 from orders o
 where 1=1
-and o.is_loyalty_user = true
+and o.is_loyalty_user = 1
 and o.is_sys_acct_email = 0
 and o.customer_id is not null
 --qualify row_number() over(partition by o.email order by o.created_at desc, o.customer_id desc) = 1
@@ -75,7 +75,7 @@ qualify row_number() over(partition by o.email order by o.acct_email = o.email d
 , acct_by_email as (
 select
   c.email
-, c.id as acct_id
+, cast(c.id as int64) as acct_id
 , c.email as acct_email
 from customers c
 where 1=1
@@ -88,7 +88,7 @@ qualify row_number() over(partition by c.email order by c.deleted_at is null des
 , order_max as (
 select
   o.email
-, max(o.customer_id) as acct_id
+, cast(max(o.customer_id) as int64) as acct_id
 , count(*) as order_count
 from orders o
 group by o.email

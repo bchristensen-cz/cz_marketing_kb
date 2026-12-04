@@ -1,5 +1,14 @@
 -- sales_ops.vto_items
--- Items launched in the last 91 days. Scheduled query 'create or replace vto items' (every mon 15:00 UTC, after the 07:30 MT item_daily rebuild).
+--
+-- *** NOT DEPLOYED as of 2026-12-04 ***
+-- The scheduled query (config 69516e24) still runs the 2026-10-29 text, which keeps
+-- `and d.lines_as_item > 0` in item_firsts and has no `rev_center_name <> 'Modifiers'` filter.
+-- Deploying this file would add five items to the live 11 rows. Steward decision pending.
+-- The deployed definition is described in data_dictionaries/sales_ops.other_tables.md.
+--
+-- Items launched in the last 91 days. Scheduled query 'create or replace vto items', every Monday 13:00 UTC
+-- (06:00 MST / 07:00 MDT). That is 30 minutes BEFORE the 13:30 UTC item_daily / items build, so it reads
+-- the previous day's build.
 -- Downstream: braze_ca_unique_vto_items_purchased -> braze.is_vto_cust (keys on item_grp_name, so sizes collapse).
 --
 -- Rewritten 2026-10-30 off sales_ops.item_daily / sales_ops.items instead of two order_lines scans

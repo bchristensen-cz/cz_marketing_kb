@@ -9,9 +9,9 @@ description: How to query Cafe Zupas loyalty data in BigQuery — the claude.loy
 
 > **🆕 New 2026-07-28.** The `claude.loyalty_*` views are the first loyalty marts. Before this, loyalty questions had no approved table and were either unanswered or improvised from raw `sessionM.*`. Any query written against `sessionM.*` directly should be rewritten against these views.
 
-Project: `marketing-data-442316`. Six approved views, all in the `claude` dataset:
+Project: `marketing-data-442316`. Six approved objects in the `claude` dataset: five views and one daily-rebuilt table (`loyalty_user`):
 
-| View | Grain | Use for |
+| Object | Grain | Use for |
 |---|---|---|
 | `claude.loyalty_points_balance` | 1 row per member per point account | "What's the current balance?", total outstanding liability |
 | `claude.loyalty_points_expiring` | 1 row per member per expiry date | "What's about to expire?", expiration forecasting |
@@ -30,7 +30,7 @@ Column docs in `data_dictionaries/`: one file per view. Read them before writing
 4. **Catering vs individual comes from the tier system** — never from the point account, and never from the `cater_` email prefix. See [Program membership](#program-membership-catering-vs-individual) and [The `cater_` email prefix](#the-cater_-email-prefix-is-not-a-membership-flag).
 5. **Split offers on `offer_kind` before quoting any redemption rate.** A blended rate is meaningless. See [Offers](#offers-and-redemption).
 6. **All datasets are read-only.** If you need to materialize intermediate results, create them ONLY in `marketing-data-442316.scratch` (7-day auto-expiry).
-7. Loyalty data loads on the same hourly ETL as the order marts. `etl_create_date` on `loyalty_points_activity` is the load partition; `activity_date` is the business date — **filter and group on `activity_date`**, not `etl_create_date`.
+7. SessionM loads once a day, about 04:07 to 04:12 MT, so the five views are as of that morning and `loyalty_user` is as of its own daily build (see `claude.loyalty_user.md`; in standard time that build runs before the load and is a day behind). `etl_create_date` on `loyalty_points_activity` is the load partition; `activity_date` is the business date, **filter and group on `activity_date`**, not `etl_create_date`.
 
 ## Canonical metric definitions
 
@@ -70,8 +70,8 @@ These are **business rules from the steward**, validated against actual sweep ev
 
 | `tier_system_id` | Name | `member_program` | Members | Tier levels |
 |---|---|---|---|---|
-| `0B6461B8-B1D5-4D81-8C31-2F21A914DE1C` | Cafe Zupas VIP Program | `individual` | 1,684,999 | one flat level |
-| `1D7B47AB-E3FE-4E62-916F-01973964B662` | Cafe Zupas Catering Program | `catering` | 89,940 | Silver / Gold / Diamond |
+| `0B6461B8-B1D5-4D81-8C31-2F21A914DE1C` | Cafe Zupas VIP Program | `individual` | 1,767,752 (2026-12-04) | one flat level |
+| `1D7B47AB-E3FE-4E62-916F-01973964B662` | Cafe Zupas Catering Program | `catering` | 96,439 (2026-12-04) | Silver / Gold / Diamond |
 | `23755DBF-29D9-4A7B-AD2E-0E411EDF7815` | `[CATest]` test system | *excluded* | 10 | — |
 
 Membership requires `exited_at is null` (current membership only) — the view already applies this.
@@ -112,8 +112,8 @@ Cost is not a tiebreaker either — 45 MB for the prefix scan vs 136 MB for the 
 Two related traps:
 
 - **Since 2026-10-27 (D-046) `claude.loyalty_user` has no `full_email`, `email`, `first_name` or `last_name`, and the five `loyalty_*` views have no `email` column.** `email_hash` (sha256 of the stripped address, hex) and `email_domain` remain; the address and the name live in `claude_pii.loyalty_user`, readable only by the customer-service and pipeline principals listed in `data_dictionaries/claude_pii.md`. A standard session answers "who is this member" with `sm_external_user_id` / `user_id` and routes the name lookup to customer service.
-- **`email` is never an identity key (renamed 2026-09-01 — it is the old `email_normalized`, `cater_` stripped).** 39,500 of the 90,161 stripped catering addresses collide with a real individual account — the exact collision the prefix exists to prevent; 45,544 `email` values are shared by 2+ members. Match SessionM identity on `sm_external_user_id` or `full_email` (the old `email`, prefix intact); use `email` for display, outbound comms, and comparing to `order_customer.mapped_email`. `email_normalized` no longer exists — selecting it errors.
-- **`catering_last_exited_date` being non-null does not mean lapsed.** 2,869 members have an exit date but only 181 are currently out; the rest exited and rejoined. Lapsed = `was_ever_catering_member and not is_catering_member`.
+- **`email` is never an identity key (renamed 2026-09-01, it is the old `email_normalized`, `cater_` stripped).** 39,500 of the 90,161 stripped catering addresses collide with a real individual account, the exact collision the prefix exists to prevent; 45,544 `email` values are shared by 2+ members. Match SessionM identity on `sm_external_user_id` or `full_email` (the old `email`, prefix intact; `claude_pii.loyalty_user` only); use `email` (on `claude_pii.loyalty_user` only) for display and outbound comms; in a standard session compare `email_hash` to `claude.order_customer.mapped_email_hash`. `email_normalized` no longer exists, selecting it errors.
+- **`catering_last_exited_date` being non-null does not mean lapsed.** 2,869 members had an exit date but only 181 were out on 2026-07-29 (19 out on 2026-12-04); the rest exited and rejoined. Lapsed = `was_ever_catering_member and not is_catering_member`.
 
 ## Offers and redemption
 
@@ -177,22 +177,34 @@ Same as `sales-ops-orders` — read that section for the full rules and a worked
 
 ## Join patterns
 
-**Loyalty → order data.** The join key is `sm_external_user_id`, which every loyalty view carries and which matches `sales_ops.order_customer.sm_external_user_id` (verified 100% — 211,541 of 211,541 distinct ids in a two-month window):
+**Loyalty → order data.** The join key is `sm_external_user_id`, which every loyalty view carries and which matches `claude.order_customer.sm_external_user_id` (verified 100%, 211,541 of 211,541 distinct ids in a two-month window):
 
 ```sql
+with member_orders as (
 select
-lb.member_program
-, count(distinct lb.user_id) as members
-, round(sum(lb.current_balance)) as points_balance
-, round(sum(oc.net_sales), 2) as net_sales
-from `marketing-data-442316`.claude.loyalty_points_balance lb
-	join `marketing-data-442316`.sales_ops.order_customer oc
-	on oc.sm_external_user_id = lb.sm_external_user_id
+oc.sm_external_user_id
+, count(*) as orders
+, sum(oc.net_sales) as net_sales
+from `marketing-data-442316`.claude.order_customer oc
 where 1=1
 and oc.business_date between @start and @end
 and oc.customer_type = 'person'
+and oc.sm_external_user_id is not null
+group by 1
+)
+select
+lu.member_program
+, count(*) as members
+, sum(mo.orders) as orders
+, round(sum(mo.net_sales), 2) as net_sales
+from `marketing-data-442316`.claude.loyalty_user lu
+	join member_orders mo
+	on mo.sm_external_user_id = lu.sm_external_user_id
+where 1=1
 group by 1
 ```
+
+Aggregate orders to one row per member **before** joining any loyalty object. Joining orders straight to `loyalty_points_balance` repeats the balance once per order and repeats `net_sales` for members with two point-account rows (fixed here 2026-12-04).
 
 > `external_user_mappings` also holds `amperity` ids, but Cafe Zupas uses **only** the `cafezupas` type (steward, 2026-07-28). The views expose only that one; don't reintroduce amperity.
 
@@ -435,8 +447,8 @@ order by members desc
 
 Settle these before running a loyalty query. Don't ask about items already fixed by the question.
 
-1. **Individual or catering?** These are separate programs with separate expiration rules and wildly different sizes (1.68M vs 90k members). If the question doesn't say, ask — or report both split by `member_program` / `point_account_name` and say so.
-2. **Current or ever, for catering membership?** `is_catering_member` = in the tier today (89,943); `was_ever_catering_member` = ever (90,124). For "how many catering customers do we have" the answer is current. Say which you used.
+1. **Individual or catering?** These are separate programs with separate expiration rules and wildly different sizes (1.77M vs 96k members, 2026-12-04). If the question doesn't say, ask, or report both split by `member_program` / `point_account_name` and say so.
+2. **Current or ever, for catering membership?** `is_catering_member` = in the tier today (96,442); `was_ever_catering_member` = ever (96,461), both on the 2026-12-04 build. For "how many catering customers do we have" the answer is current. Say which you used.
 3. **Date range.** Never assume. For balances, "current" means as-of-now (the views read the live account record).
 4. **Offers: which kind?** If someone asks for "redemption rate," ask whether they mean reward-store purchases, promotional offers, or both split out. Never return a blended number.
 5. **"Points expiring" — by when?** Anchor the window explicitly. Also state whether you're including `is_past_due_not_yet_swept` rows.

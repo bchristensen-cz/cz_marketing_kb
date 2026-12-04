@@ -37,7 +37,7 @@ oc.business_date
 from `marketing-data-442316`.sales_ops.order_customer oc
 where 1=1
 and oc.business_date >= date_sub(current_date('America/Denver'), interval 30 day)
-and oc.store_id <> 1111
+and oc.store_id not in (1111, 999)
 group by 1, 2
 order by 1, 2
 ```
@@ -137,7 +137,7 @@ from `marketing-data-442316`.sales_ops.order_customer oc
 where 1=1
 and oc.business_date >= date_sub(current_date('America/Denver'), interval 30 day)
 and os.business_date >= date_sub(current_date('America/Denver'), interval 30 day)
-and oc.store_id <> 1111
+and oc.store_id not in (1111, 999)
 group by 1, 2
 order by 1, 2
 ```
@@ -152,7 +152,7 @@ ol.item_name
 from `marketing-data-442316`.sales_ops.order_lines ol
 where 1=1
 and ol.business_date >= date_sub(current_date('America/Denver'), interval 90 day)
-and ol.store_id <> 1111
+and ol.store_id not in (1111, 999)
 and ol.line_item_type = 'item'
 and ol.item_type = 'Entree'
 group by 1, 2
@@ -180,7 +180,7 @@ date_trunc(ol.business_date, week(monday)) as week
 from `marketing-data-442316`.sales_ops.order_lines ol
 where 1=1
 and ol.business_date between @start and @end
-and ol.store_id <> 1111
+and ol.store_id not in (1111, 999)
 and ol.item_name = 'Ultimate Grilled Cheese'
 and ol.is_catering = false
 group by 1, 2
@@ -367,7 +367,7 @@ ol.parent_item_grp_name
 from `marketing-data-442316`.sales_ops.order_lines ol
 where 1=1
 and ol.business_date >= date_sub(current_date('America/Denver'), interval 30 day)
-and ol.store_id <> 1111
+and ol.store_id not in (1111, 999)
 and ol.parent_rev_center_name = 'Try 2 Combo'
 group by 1
 order by 2 desc
@@ -382,21 +382,29 @@ rotations vs core menu?" question has to be answered from **when an item first a
 
 > **✅ `sales_ops.vto_items` is now deployed — this section's earlier "not deployed, use the pattern
 > inline" warning is retracted (verified against `INFORMATION_SCHEMA.TABLES`, 2026-08-25).** Prefer
-> the table; keep the pattern below for understanding how membership is decided and for re-deriving
-> it on a different cutoff.
+> the table for current launches; the pattern below is a different, older definition, kept for
+> re-deriving membership on another cutoff.
 >
-> **The deployed schema is not the pattern's output shape.** It is a plain (unpartitioned,
-> unclustered) 5-column dimension:
+> **The deployed table is not the pattern's output** (rewritten 2026-10-29, checked 2026-12-04).
+> It is a plain (unpartitioned, unclustered) 6-column dimension rebuilt every Monday 13:00 UTC
+> from `sales_ops.item_daily` + `sales_ops.items`:
 >
 > | Column | Type |
 > |---|---|
 > | `launch_date` | DATE |
 > | `item_id` | INT64 |
 > | `item_name` | STRING |
+> | `item_size` | STRING |
 > | `item_grp_name` | STRING |
 > | `rev_center_name` | STRING |
 >
-> `launch_date` is the first-appearance date the pattern computes as `min_date`. The pattern's
+> Membership as deployed: `item_id`s whose first day above 25 total lines (counting only days with
+> `lines_as_item > 0`, history from 2024-11-01) falls in the last 91 days and that have had a day
+> above 100 total lines (`launch_date` = the first such day).
+> It is **not** limited to entrees or non-catering (live rows include fountain beverages and
+> catering box lunches) and it holds only current launches (11 rows on 2026-11-30), so a
+> trailing-52-week VTO join now sees current launches only. `sql/sales_ops.vto_items.sql` in the
+> repo is a different, undeployed revision (steward call pending). The pattern's
 > `max_date` and `is_current_vto` **are not in the table** — a "is this VTO currently running?" test
 > has to be derived at query time (`launch_date > current_date('America/Denver') - 91`, or a
 > `max(business_date)` back on `order_lines`), not selected. Join on `item_id`; it is the grain.

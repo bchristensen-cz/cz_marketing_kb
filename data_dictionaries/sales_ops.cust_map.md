@@ -1,8 +1,6 @@
 # Data Dictionary: `marketing-data-442316.sales_ops.cust_map`
 
-> # ⚠️ Will fail at its next run (04:15 MT 2026-09-24) unless the config is patched — pulse types changed 2026-09-23
->
-> The deployed build compares `pulse.orders.is_catering = false`, `pulse.customers.is_catering = false` and `oc.is_loyalty_user = true`. All three raw columns became **INT64 (0/1)** in the 2026-09-23 Pulse feed reload (landed between 07:02 and 08:02 MT, after this table's 04:15 run had already succeeded). A dry run of the deployed body against the new schema fails with `No matching signature for operator = for argument types: INT64, BOOL`. Because the build is `create or replace`, a failed run leaves the **previous day's table** in place, so the 05:00 order marts keep running on a one-day-stale identity map until the fix lands. Required edits (three lines): `po.is_catering = 0`, `c.is_catering = 0`, `o.is_loyalty_user = 1`. `sql/sales_ops.cust_map.sql` holds the deployed (unpatched) text on purpose — the repo mirrors production; patch the console config first, then sync.
+> **Pulse type change 2026-09-23 (resolved).** `pulse.orders.is_catering`, `pulse.customers.is_catering` and `pulse.order_customers.is_loyalty_user` became INT64 (0/1) and Pulse ids NUMERIC. The scheduled query was patched (`= 0` / `= 1`, `acct_id` cast to INT64 in all three tiers) and runs clean. `sql/sales_ops.cust_map.sql` matches the deployed text as of 2026-12-04 (whitespace-stripped md5 `9f3b735144bbd5370cad0cac2cff5296` on both sides). Because the build is `create or replace`, a failed run leaves the previous day's table in place.
 
 **One row per distinct email.** Resolves an email address (the one a guest typed on a digital order, or the one on a Pulse account) to **one** Pulse customer id, `acct_id`. Steward-owned identity helper, **not a reporting table** — it exists to feed `sales_ops.order_sequence.mapped_cust_id` (see that dictionary for the five-branch coalesce that consumes it). Rewritten by the steward 2026-09-09 ("v2": three explicit tiers, single `acct_id`); the repo caught up with the deployed text 2026-09-23.
 
@@ -11,10 +9,10 @@
 | Property | Value |
 |---|---|
 | Grain | 1 row per `email` (lower-trimmed) |
-| Partitioned by | — (not partitioned; ~1.85M rows / ~200 MB) |
+| Partitioned by | — (not partitioned; 1,937,393 rows on 2026-12-04) |
 | Clustered by | `email`, `acct_id` |
-| Refresh | Scheduled query, `create or replace`, daily **04:15 America/Denver** — before the 5am full-history refresh of the order marts that reads it |
-| Source build script | `sql/sales_ops.cust_map.sql` (verbatim deployed text, synced 2026-09-23) |
+| Refresh | Scheduled query, `create or replace`, daily **10:15 UTC** (03:15 MST / 04:15 MDT), before the 05:02 MT full-history refresh of the order marts that reads it. The config is UTC-anchored, so it moves an hour in Mountain time at each DST change; the order is safe in both. |
+| Source build script | `sql/sales_ops.cust_map.sql` (verbatim deployed text, synced 2026-12-04) |
 | Upstream | `pulse.orders`, `pulse.order_customers`, `pulse.customers` — **non-catering only** (`is_catering` filter on both `pulse.orders` and `pulse.customers`); catering identity is resolved separately in `order_sequence` (branch 1) |
 | Access | `sales_ops` — steward only. Standard users never need it; its output reaches them through `claude.order_customer.mapped_cust_id` |
 
@@ -49,5 +47,5 @@ The email universe is the union of every non-system order email and every non-sy
 - **Non-catering only by construction.** A catering account's email will not appear unless it also placed non-catering orders. `order_sequence` handles catering identity before it consults this table.
 - **`map_source = 'order_max'` is a heuristic** ("highest id ever seen with this address"), chosen by the steward for guest checkouts (see `design/crm_identity_hygiene_plan.md`). It is not a merge decision.
 - **Deployed vs proposed text differ by one tiebreak.** `sql/analysis/sales_ops.cust_map_v2_proposed.sql` (untracked working file) orders tier 1 by `created_at desc` only; production adds `o.acct_email = o.email desc` in front. Production is canonical.
-- **Timing.** 04:15 build, consumed by the 05:00 full refresh of the order marts. A same-day intraday run of the marts uses the map as of 04:15.
-- **Type fragility (2026-09-23).** See the header. Any raw Pulse boolean this build touches is now INT64.
+- **Timing.** 10:15 UTC build (03:15 MST / 04:15 MDT), consumed by the 05:02 MT full refresh of the order marts. A same-day intraday run of the marts uses the map as of that build.
+- **Type fragility (2026-09-23).** Raw Pulse booleans are INT64 and Pulse ids NUMERIC; the build compares to 0/1 and casts ids to INT64.

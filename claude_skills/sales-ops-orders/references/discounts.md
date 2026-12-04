@@ -190,19 +190,17 @@ The points menu with its prices: `Try 2 Combo` 1,950 pts, `Protein Bowl` 1,900,
 is about points economics, and label the two rows in the words above — not as
 "earned vs not earned."
 
-#### 🚨 `root_offer_id` case is inconsistent — `upper()` both sides or the join returns nothing
+#### ✅ Resolved 2026-09-08: `root_offer_id` case
 
-Independent of the definition, and still live. The column is
-`coalesce(odr.root_offer_id, pd.sessionM_root_offer_id)`: the sessionM arm is **UPPERCASE**,
-the Pulse arm is **lowercase**. `claude.loyalty_offer_usage.root_offer_id` is UPPERCASE.
+`root_offer_id` is UPPERCASE on every row since the 2026-09-08 build fix
+(`upper(pd.sessionM_root_offer_id)`) and the daily full-history reload: 0 non-uppercase of
+1,130,198 non-null ids, 2023 to 2026, measured 2026-12-04.
+`claude.loyalty_offer_usage.root_offer_id` is UPPERCASE too, so the join matches as written;
+`upper()` on both sides is harmless but no longer required.
 
-Joining without `upper()` matches **0 of 12,040** `Offer` lines and drops online reward lines
-too, and it fails **silently** — in the direction that makes wallet offers look unresolvable.
-Same offer under two cases: `06ce255f-b15b-405e-8b0b-720059a51715` (Pulse,
-`Sip Pass - Free Daily Drink`) vs `06CE255F-B15B-405E-8B0B-720059A51715` (sessionM).
-
-Always `upper()` both sides. Build fix pending: `upper()` on `pd.sessionM_root_offer_id`, one
-line below where `sessionM_user_offer_id` already is.
+History: before the fix the Pulse arm was lowercase, a join without `upper()` matched 0 of
+12,040 `Offer` lines and failed silently, which made wallet offers look unresolvable. A
+coverage figure quoted from before 2026-09-08 may carry that defect.
 
 #### ⚠️ Employee meals sit inside earned — don't double-count them
 
@@ -248,7 +246,7 @@ missing." Same family as the `is_employee_meal_discount` widening note.
 
 1. **Today, always.** Pulse hasn't loaded the current business date, so **~76% of today's
    integrated lines read `Error`** (531 of 694, measured 2026-08-14, against 0 on every closed
-   day in the prior six weeks). It self-heals at the next 4am pass. **Never report today's
+   day in the prior six weeks). It self-heals at the next 05:02 MT full-history run. **Never report today's
    discount mix intraday** — answer through yesterday and say why, same as the customer-grain
    rule for today.
 2. **A closed day above ~1 line means the build's 60-day source lookback got too short.** That
@@ -257,15 +255,16 @@ missing." Same family as the `is_employee_meal_discount` widening note.
 ## Discounts must tie to `order_customer` — and how to run that check (2026-08-15)
 
 `sum(discount_amount)` on `claude.order_line_discount_detail` equals
-`sum(total_discount_amount + total_promotions_amount)` on `claude.order_customer`, to the cent.
+`sum(total_discount_amount)` on `claude.order_customer`, to the cent. Both are negative, and
+promotions are already inside `total_discount_amount` (there is no `total_promotions_amount`
+column). Re-verified 2026-12-04: 0 mismatched orders of 65,470 discounted, 2026-11-04 to 12-03.
 If a user reports these disagreeing, **check the comparison before you check the data** — three
 things break it and all three look like a data defect:
 
 1. **Compare at ORDER grain, not date grain.** At date grain a compensating pair on the same day
    cancels out and reads as a match. Join on `brink_order_id` **and** `business_date`.
-2. **Exclude store 999 on the `order_customer` side.** `order_line_discount_detail` drops
-   `store_id not in (1111, 999)` upstream; `claude.order_customer` drops only 1111. One order /
-   **$13.49** over 90 days lives in that gap.
+2. **No store predicate needed.** Both `claude` views drop stores 1111 and 999 (the old
+   one-order / $13.49 gap closed 2026-08-17).
 3. **Closed days only.** `order_customer` is a snapshot from its last load while raw Brink moves
    all day, so the current business date drifts ~47 orders / ~$438. Same rule as the discount-mix
    one above: answer through yesterday and say why.
@@ -275,7 +274,7 @@ with dd as (
 select
 dd.business_date
 , dd.brink_order_id
-, abs(round(sum(dd.discount_amount), 2)) as amount
+, round(sum(dd.discount_amount), 2) as amount
 from `marketing-data-442316`.claude.order_line_discount_detail dd
 where 1=1
 and dd.business_date between @start_date and @end_date
@@ -288,11 +287,10 @@ dd.business_date
 select
 oc.business_date
 , oc.brink_order_id
-, round(oc.total_discount_amount + oc.total_promotions_amount, 2) as order_discount
+, round(oc.total_discount_amount, 2) as order_discount
 from `marketing-data-442316`.claude.order_customer oc
 where 1=1
 and oc.business_date between @start_date and @end_date
-and oc.store_id not in (1111, 999)
 )
 
 select

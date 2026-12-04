@@ -8,7 +8,15 @@
 **Reach for this before writing your own `group by mapped_cust_id`.** If a question is about
 customers rather than orders — lifetime value, order frequency, how many stores someone
 visits, who's lapsed — the aggregate already exists and every session will get the same
-number from it. Rebuilt daily at 5am MT, 1,375,117 rows.
+number from it. Rebuilt daily at 11:20 UTC (04:20 MST / 05:20 MDT), about 1.41M rows
+(2026-12-04).
+
+> ⚠️ **In standard time (since 2026-11-01) the build runs 42 minutes before the 05:02 MT
+> full rebuild of the order marts**, so the `attribute_asof_date` day is almost entirely
+> missing: on 2026-12-04 it held 96 customers with `last_order_date` = 2026-12-03 against
+> 10,550 in the mart. Until the schedule is moved, treat every column here, and the
+> `lifetime_*` / `*_l365` columns on `claude.order_customer`, as one day older than
+> `attribute_asof_date`.
 
 | Need | Column |
 |---|---|
@@ -33,9 +41,10 @@ Rules specific to this table:
    doesn't apply. It's 687 MB; full scans are fine. Filter `business_date` on the *other*
    tables when you join.
 3. **Check `attribute_asof_date` before trusting the window columns.** It should be
-   *yesterday*. Anything older means the 5am build didn't run, and `orders_l30` is silently a
+   *yesterday*. Anything older means the daily build didn't run, and `orders_l30` is silently a
    window ending on a dead date while still looking perfectly healthy. This is the
-   `max(business_date)` staleness check for this table.
+   `max(business_date)` staleness check for this table. It does not catch the standard-time
+   lag above: the date reads yesterday while yesterday's orders are missing.
 4. **Windows are whole-day and anchored to `attribute_asof_date`, not to now.** `orders_l30`
    means the 30 days ending yesterday. `days_since_last_order` is likewise measured from
    yesterday, so it reads one lower than a live calculation.
@@ -44,9 +53,9 @@ Rules specific to this table:
 6. **`first_order_date` means first *identified* order.** Customer identity capture starts
    effectively 2023-03-06, so a customer may have ordered anonymously before that. Say so
    when presenting tenure or acquisition-cohort figures.
-7. **Values shift between builds.** `order_customer`'s 4am reload restates the last 8 days
-   (5 weeks Mondays, ~13 months on the 1st), so a customer's `lifetime_order_count` can move
-   without them ordering. Don't promise a number will tie to a prior report.
+7. **Values shift between builds.** The 05:02 MT run of the chained order-marts query reloads
+   full history every day and recomputes `mapped_cust_id` / `customer_type` for every order,
+   so a customer's `lifetime_order_count` can move without them ordering. Don't promise a number will tie to a prior report.
 8. **"Category" here is channel, not menu.** `first_order_revenue_category` is
    `revenue_category`. Menu-category attributes (`item_type` / `rev_center_name`) are v2 and
    not built yet — if someone asks what a customer's first *dish* category was, the table

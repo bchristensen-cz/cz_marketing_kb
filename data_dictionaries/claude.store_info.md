@@ -36,8 +36,8 @@ Everything else passes through unchanged, **14 columns total** (verified 2026-09
 
 **Three non-store rows are dropped** — `store_id` 0 (`Company`, every field blank, the
 source of the nameless group in any geography breakdown), 901 (`Zupas Lab2`), and 9001
-(`Zupas automation test`). All three carry zero orders. So this view is **98 rows**
-against the parent's 101 (verified 2026-09-15).
+(`Zupas automation test`). All three carry zero orders. So this view is **99 rows**
+against the parent's 102 (verified 2026-12-04).
 
 **Store 101 (Corporate) and 113 / 114 (mall kiosks) are kept** — real locations with real
 addresses. They also carry zero orders, so `count(*)` here is still **not** the trading
@@ -45,7 +45,7 @@ store count.
 
 ## Gotchas
 
-- **`count(*)` is not "how many stores do we have."** 98 rows includes corporate and two
+- **`count(*)` is not "how many stores do we have."** 99 rows includes corporate and two
   kiosks, plus stores that haven't opened yet (`store_open_date` is NULL on several live
   and pre-opening rows). For trading stores, count distinct `store_id` on
   `order_customer` over the window in question.
@@ -60,7 +60,8 @@ store count.
 Observed in one analyst's queries **on a single day** (2026-08-25), used interchangeably for
 year-over-year work:
 
-1. **`si.is_comp_store = 1`** — the maintained flag, synced from the store master. This is the
+1. **`si.is_comp_store = 1`**, the maintained flag, derived daily by the build from `store_open_date`
+   (first Jan 1 after 18 months of trading; not read from the feed). This is the
    canonical comp base. It is a **property of the store**, not of the comparison window.
 2. **A hand-rolled "active last year" base** — `select distinct store_id from order_customer
    where business_date between <LY window>`, then `join ly_active using(store_id)`. This is a
@@ -120,7 +121,6 @@ select
 from `marketing-data-442316`.claude.order_lines ol
 where 1=1
 and ol.business_date between @start and @end
-and ol.store_id <> 1111
 and ol.line_item_type = 'item'
 group by
   market

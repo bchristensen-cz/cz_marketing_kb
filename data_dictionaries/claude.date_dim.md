@@ -4,7 +4,11 @@
 `sales_ops.date_dim`, a static clustered table built by the steward (created 2025-07-02).
 Build script: [`sql/claude.date_dim.sql`](../sql/claude.date_dim.sql). Deployed 2026-08-05.
 Parent altered **2026-08-24** to add `week_beginning_ly` / `week_ending_ly`; the view is a
-`select *`, so it picked them up with no redeploy (verified through `claude.date_dim`).
+`select *`, so queries picked them up with no redeploy (verified through `claude.date_dim`).
+The view's stored schema is frozen at the 2026-08-05 deploy, though: `INFORMATION_SCHEMA.COLUMNS`
+(and any schema-discovery tool) lists 28 columns against 30 on the parent, without the two `_ly`
+columns, until the steward re-runs `create or replace view` (checked 2026-12-04). Selecting them
+works.
 
 Coverage: **2001-01-01 → 2057-10-31**, 20,758 rows, verified no gaps and no duplicate
 dates (2026-08-05). The end date is mid-fiscal-period (FY2057 P11 W2), not a calendar

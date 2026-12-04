@@ -7,6 +7,13 @@
 > `design/crm_identity_hygiene_plan.md`. The SELECT logic has been validated against live
 > data (see Validation) but nothing has been written and **no Braze profile has been
 > touched**. Do not answer customer-count questions from this table until this banner is gone.
+>
+> **Status 2026-12-04: still not deployed.** Written before the 2026-09-08 identity rework. The
+> script and the example below read `mapped_cust_id` / `customer_type` / `mapped_email` from
+> `sales_ops.order_customer`; those columns moved to `sales_ops.order_sequence`, so neither runs
+> as written and the build would need to source `claude_pii.order_customer`. The schedule and
+> upstream rows below describe the retired 04:00 reload. Decide whether `sales_ops.cust_map`
+> (email to account resolution, live since 2026-09-08) supersedes this design before reviving it.
 
 **One row per `mapped_cust_id` ever seen** (person only). Maps each source customer id to the
 single canonical id that represents that human. This is the deduplication layer — without it
@@ -139,7 +146,7 @@ Braze action split over the 97,721 surplus ids: **54,469 rename**, **5,869 merge
   Note this contradicts the "844 customers with no `mapped_email`" figure in
   `sales_ops.customer_attribute.md` — **reconcile before deploy** (likely a pre-2025 cohort or
   a difference in the email fallback).
-- **The `order_customer` grain defect** (`brink_order_id` 2279778269187 has two rows, two
+- **Resolved since this draft (2026-12-04):** `order_customer` holds one row for 2279778269187 (0 duplicate `brink_order_id`); the fan-out is in `order_lines` only. The original note follows. **The `order_customer` grain defect** (`brink_order_id` 2279778269187 has two rows, two
   different customers) means one cluster may be slightly wrong until the next full rebuild.
   `lifetime_orders` uses `count(distinct brink_order_id)` to blunt it.
 - **Window starts 2023-03-01.** Customer identity capture effectively begins 2023-03-06; there

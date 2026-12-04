@@ -90,6 +90,14 @@ The four that change answers most often:
    Google zero 2024-04-10 → 2024-11-30; TikTok zero across May–June 2024; Snapchat starts
    2025-11-13. These are backfill gaps, not dark periods. **Any YoY against 2024 is wrong.**
    First month with all four continuing platforms present: **2026-01**.
+
+   **🚨 1b. Google Ads and Snapchat stop at 2026-09-15** (measured 2026-12-04). No rows exist for
+   either platform after that date; Snapchat reach stops at `reach_week` 2026-09-13. Facebook and
+   TikTok continue through 2026-12-03. The `edi` tables are still rewritten every day, so this is
+   a windsor.ai feed gap, not paused media and not a failed load. Any window reaching past
+   2026-09-15 covers facebook and tiktok only: say so in the answer, and check
+   `max(business_date)` per platform before quoting a cross-platform total. (Spotify ended
+   2026-05-27, as before.)
 2. **🚨 TikTok conversions mature over ~a week** — 52.6% visible one day after the date, 88.0%
    by day 7 and still rising; spend is final immediately. Don't quote TikTok CPA or ROAS on a
    window ending within 3 days, and state the as-of date, because `tiktok_daily` restates in

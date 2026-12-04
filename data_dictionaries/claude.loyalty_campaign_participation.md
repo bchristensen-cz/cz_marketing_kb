@@ -9,7 +9,7 @@
 | Partition | **`create_date` — ALWAYS filter it.** Underlying table is ~1.4 **billion** rows / 140 GB |
 | Upstream | `sessionM.campaign_activity`, `campaign_attributes`, `campaign_achievements`, `campaign_activity_units`, `applications`, `claude.loyalty_user` |
 | Build script | `sql/claude.loyalty_views.sql` |
-| Created | 2026-07-28 |
+| Created | 2026-07-28; last redeployed 2026-10-27 |
 
 ## ⚠️ Cost warning
 
@@ -27,7 +27,6 @@ and create_date between @start and @end
 | `create_date` | DATE | **Partition column. Always filter.** Event date |
 | `user_id` | STRING | SessionM user id |
 | `sm_external_user_id` | INTEGER | Joins to `sales_ops.order_customer.sm_external_user_id` |
-| `email` | STRING | |
 | `campaign_id` | INTEGER | |
 | `campaign_name` | STRING | Internal name, e.g. `250619 \| Automated \| Custom \| Push \| Points_Earned_Points_Added` |
 | `campaign_external_name` | STRING | Guest-facing name |
@@ -51,6 +50,8 @@ and create_date between @start and @end
 | `created_at` | TIMESTAMP | |
 | `member_program` | STRING | `individual` / `catering` / `both` / NULL |
 | `catering_tier_name` | STRING | Catering members only |
+
+No `email` column since 2026-10-27 (PII review, D-046). Join `claude.loyalty_user` on `user_id` for `email_hash` / `email_domain`.
 
 ## `action_category` — participation vs noise
 

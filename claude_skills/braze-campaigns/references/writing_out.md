@@ -22,7 +22,7 @@ Every row carries an unparseable timestamp — a DATETIME has no offset to print
 
 ### 2. Hashed phone identifiers must be E.164 *before* hashing
 
-`to_hex(sha256('+' || cast(i.Phone as string)))` produces `+8015551234`. Google requires E.164, which for US numbers is `+1` + 10 digits. Measured on `sales_ops.cust_info`: **977,569 of 977,606 non-null phones are exactly 10 digits** (11 are 11-digit, and the minimum length is 1, so junk exists). So essentially every phone identifier hashes to something that can never match, silently, forever — a hash mismatch is indistinguishable from "no such user."
+`to_hex(sha256('+' || cast(i.Phone as string)))` produces `+8015551234`. Google requires E.164, which for US numbers is `+1` + 10 digits. Measured on `sales_ops.cust_info` (figures from before 2026-09-15; the table has had no build since then and sat at 1,264,717 rows / 999,376 non-null phones on 2026-12-04): **977,569 of 977,606 non-null phones are exactly 10 digits** (11 are 11-digit, and the minimum length is 1, so junk exists). So essentially every phone identifier hashes to something that can never match, silently, forever, a hash mismatch is indistinguishable from "no such user."
 
 Normalize and reject the junk before hashing, e.g. `'+1' || phone` for the 10-digit case and NULL below 10 digits. (`cust_info` itself is clean 1:1 on `mapped_cust_id` — 1,208,682 rows, 1,208,682 distinct — so joining it fans nothing out.)
 

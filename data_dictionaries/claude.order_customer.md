@@ -1,13 +1,13 @@
 # Data Dictionary: `marketing-data-442316.claude.order_customer`
 
-**One row per order.** The standard user's order table — a view over `sales_ops.order_customer` that adds order sequencing, lifetime customer metrics, and loyalty account type, restricts history to a rolling 3 years, and **excludes test store 1111 entirely**.
+**One row per order.** The standard user's order table, a view over `sales_ops.order_customer` that adds order sequencing, lifetime customer metrics, and loyalty account type, restricts history to a rolling 3 years, and **excludes test stores 1111 and 999 entirely**.
 
 | | |
 |---|---|
 | Type | **View** (not materialized). **Since 2026-10-27 a projection of `claude_pii.order_customer`**, which holds the one view body; this view is `select * except(email, phone, acct_email, acct_phone, sm_email, mapped_email)` over it |
 | Grain | 1 row per order (`brink_order_id`) |
 | Partition column | **`business_date`** — always filter it |
-| Upstream | `sales_ops.order_customer` (base) + `sales_ops.order_sequence` (**since 2026-09-08 also the source of `mapped_cust_id`, `mapped_email`, `mapped_email_domain`, `customer_type`, and the join key for the next two**) + `sales_ops.customer_attribute` + `claude.loyalty_user` (a table since 2026-09-01, refreshed daily 04:30 MT — so `account_type` lags SessionM by up to a day, like the `lifetime_*` columns) |
+| Upstream | `sales_ops.order_customer` (base) + `sales_ops.order_sequence` (**since 2026-09-08 also the source of `mapped_cust_id`, `mapped_email_domain`, `customer_type`, `mapped_email` (exposed here only as `mapped_email_hash`), and the join key for the next two**) + `sales_ops.customer_attribute` (11:20 UTC = 04:20 MST / 05:20 MDT) + `claude.loyalty_user` (a table since 2026-09-01, rebuilt daily 10:30 UTC = 03:30 MST / 04:30 MDT). Both schedules are pinned to UTC. In standard time `loyalty_user` runs before the 04:07 MT SessionM merge, so `account_type` lags SessionM by up to two days, and `customer_attribute` runs before the 05:02 MT full rebuild of the order marts, so the `lifetime_*` columns are a day older than `attribute_asof_date` says (verified 2026-12-04, see the note under Added columns) |
 | Build script | `sql/claude_pii.order_customer.sql` (the body) and `sql/claude.order_customer.sql` (the projection) |
 | History | **2023-01-01 forward** (rolling 3 years — see below) |
 | Created | 2026-07-29 |
@@ -20,9 +20,9 @@
 
 ---
 
-## The four ways this view differs from its parent
+## The three ways this view differs from its parent (sections 1, 3, 4; section 2 is no longer a difference)
 
-Anyone comparing a number from here against a number from `sales_ops` needs all four. **State which dataset you queried whenever a figure will be compared to someone else's.**
+Anyone comparing a number from here against a number from `sales_ops` needs all three. **State which dataset you queried whenever a figure will be compared to someone else's.**
 
 ### 1. History is a rolling 3 years, and truncation is silent
 
@@ -34,19 +34,16 @@ As of 2026-07-29 the floor is **2023-01-01**. It steps forward every January 1.
 
 A question about 2022 returns **zero rows, not an error** — which presents to the user as "no sales in that period." Confirm the requested range sits inside the window before reporting an empty or surprisingly small result, and state the floor whenever a question reaches near it. The steward querying `sales_ops` sees full history, so this is a common source of two people getting irreconcilable numbers.
 
-### 2. `revenue_category` is overridden
+### 2. `revenue_category` is a passthrough (no override since the 2026-08-20 redeploy)
 
-```sql
-case when oc.is_catering = true then 'Catering' else oc.revenue_category end as revenue_category
-```
-
-**In `claude`, `revenue_category = 'Catering'` and `is_catering = true` are equivalent.**
-
-**⚠️ Updated 2026-08-17 — this override is now a NO-OP, and the `claude`/`sales_ops` difference it
-existed to hide is gone.** The base build now stamps `'Catering'` on pulse-flagged and store-50
-orders itself, so the two columns select identical sets in `sales_ops` as well. A channel breakdown
-run against either layer now returns the same answer. The line is kept in the view deliberately, as
-a guard in case the base definitions diverge again — not because it currently changes anything.
+**`revenue_category = 'Catering'` and `is_catering = true` select identical orders, in `claude`
+and in `sales_ops`**, because the base build stamps `'Catering'` on pulse-flagged and store-50
+orders itself (re-verified 2026-12-04: 0 disagreements in 142,326 orders, 2026-11-26 to 12-02).
+A channel breakdown run against either layer returns the same answer. This is no longer a
+difference between the layers. The view used to carry
+`case when oc.is_catering = true then 'Catering' else oc.revenue_category end`; that line has not
+been in the deployed view since the 2026-08-20 redeploy, so there is no guard: if the base
+definitions diverge again, the view will too.
 
 Historic behaviour, kept because it explains numbers in older reports: `is_catering` used to be a
 strict **superset** of `revenue_category = 'Catering'` in `sales_ops`, catching orders Pulse flagged
@@ -71,14 +68,15 @@ in the repo script 2026-08-17, after a redeploy from the stale repo copy would h
 readmitted store 999 — the store with no `store_info` row, hence a NULL `store_name` / `store_state`
 that forms a second unnamed group in any store or market breakout.
 
-The deployed view filters both test stores out entirely — a standard user **cannot see store 1111 or 999 at all**, while the steward's `sales_ops` tables still contain them. **Don't add `store_id not in (1111, 999)` to queries against this view** (steward rule 2026-09-03; the earlier "keep writing it anyway" guidance is withdrawn) — it is load-bearing only on `sales_ops` tables. Know that a `claude`-vs-`sales_ops` total that differs by a few hundred orders/month is probably this filter, not a defect. Two side effects: the measured zero-trap numbers below predate the filter (the "person, store 1111" rows no longer appear here), and `customer_order_count` is computed upstream *including* 1111 orders, so a customer who ever ordered at the test store can show a gap in their visible sequence numbers.
+The deployed view filters both test stores out entirely, a standard user **cannot see store 1111 or 999 at all**, while the steward's `sales_ops` tables still contain them. **Don't add `store_id not in (1111, 999)` to queries against this view** (steward rule 2026-09-03; the earlier "keep writing it anyway" guidance is withdrawn), it is load-bearing only on `sales_ops` tables. Know that a `claude`-vs-`sales_ops` total that differs by a few hundred orders/month is probably this filter, not a defect. Two side effects: the measured zero-trap numbers below predate the filter (the "person, store 1111" rows no longer appear here), and `customer_order_count` was computed upstream *including* 1111 orders until the `order_sequence` build took the same store filter (in the deployed script as of 2026-12-04), so older figures can show a gap in a customer's visible sequence numbers.
 
 ---
 
 ## Columns
 
-> **⚠️ Renamed 2026-08-20 — `order_datetime` is exposed here as `order_datetime_local`.** The view is
-> `oc.* except(brink_net_sales, order_datetime), oc.order_datetime as order_datetime_local`. Value and
+> **⚠️ Renamed 2026-08-20, `order_datetime` is exposed here as `order_datetime_local`.** The deployed
+> view is `oc.* except(brink_net_sales)` plus the joined columns; the base column is already named
+> `order_datetime_local` (the first rename was done in the view with an `except`). Value and
 > type are unchanged (DATETIME, store-local). ⚠️ **Updated 2026-08-21 — the sentence that used to sit
 > here ("`sales_ops.order_customer` still calls it `order_datetime`") is no longer true.** The rename
 > went **base-table-wide** overnight 2026-08-20 → 08-21 with the order-mart chaining rebuild:
@@ -93,11 +91,11 @@ The deployed view filters both test stores out entirely — a standard user **ca
 > skills. Same rename applied to `claude.order_lines`, which has **no** UTC column at all — join to
 > `order_customer` if you need UTC at line grain.
 
-### Passthrough columns (37 since 2026-10-27; was 43)
+### Passthrough columns from the base table (41, counting `revenue_category`; live view is 75 columns, 2026-12-04)
 
 Identical to `sales_ops.order_customer` — **see [`sales_ops.order_customer.md`](sales_ops.order_customer.md) for full descriptions**, deliberately not duplicated here so the two can't drift:
 
-`brink_order_id`, `pulse_order_id`, `is_catering`, `is_guest_order`, `pulse_customer_id`, `sm_external_user_id`, `business_date`, `order_datetime_local`, `order_timestamp_utc`, `store_id`, `store_name`, `store_state`, `destination_id`, `destination`, `source`, `order_source`, `in_store_scan`, `opened_time`, `gross_sales`, `item_gross_sales`, `mods_gross_sales`, `subtotal`, `total_gift_card_amount`, `discount_amount`, `promotions_amount`, `total_discount_amount`, `total_tip_amount`, `total_delivery_tip_amount`, `total_other_tip_amount`, `net_sales`, `rounding`, `tax`, `total_fees_amount`, `total_payment_amount`, `total_change`, `has_order_items`, `mapped_email_domain`, `mapped_cust_id`, `customer_type`, `loyalty_signup_date` (`email`, `phone`, `acct_email`, `acct_phone`, `sm_email` and `mapped_email` are **not** here since 2026-10-27; `sales_ops.order_customer.md` still documents them because they exist on the base table and on `claude_pii.order_customer`)
+`brink_order_id`, `pulse_order_id`, `is_catering`, `is_guest_order`, `pulse_customer_id`, `sm_external_user_id`, `business_date`, `order_datetime_local`, `order_timestamp_utc`, `store_id`, `store_name`, `store_state`, `destination_id`, `destination`, `source`, `order_source`, `in_store_scan`, `opened_time`, `gross_sales`, `item_gross_sales`, `mods_gross_sales`, `subtotal`, `total_gift_card_amount`, `discount_amount`, `promotions_amount`, `total_discount_amount`, `total_tip_amount`, `total_delivery_tip_amount`, `total_other_tip_amount`, `net_sales`, `rounding`, `tax`, `total_fees_amount`, `total_payment_amount`, `total_change`, `has_order_items`, `is_sys_order_email`, `is_sys_acct_email`, `has_acct_email` (INT64 0/1 flags), `loyalty_signup_date` (`email`, `phone`, `acct_email`, `acct_phone`, `sm_email` and `mapped_email` are **not** here since 2026-10-27; `sales_ops.order_customer.md` still documents them because they exist on the base table and on `claude_pii.order_customer`)
 
 ⚠️ **Corrected 2026-08-21 against the deployed 57-column view.** Three names in the list above were wrong, all in the direction that makes a query look valid until it runs:
 
@@ -118,18 +116,20 @@ time), while `INFORMATION_SCHEMA.COLUMNS` still listed `is_employee_discount` an
 explicitly errored. **Metadata and behaviour disagree in both directions until the view is
 redeployed** — after any base-table add, rename *or* drop.
 
-Plus `revenue_category`, which is present but **redefined** — see difference #2 above.
+Plus `revenue_category`, a plain passthrough since the 2026-08-20 redeploy (see #2 above).
 
-All the usual rules still apply to these: `net_sales` is the canonical calculated net (`brink_net_sales` is validation only), `is_catering` and `is_guest_order` are BOOLEAN, and customer metrics require `customer_type = 'person'`. Emails are lowercased at build since 2026-07-29, so `lower()` is defensive rather than required; store 1111 is already excluded by the view itself (difference #4). **`email` is the ORDER email**
+All the usual rules still apply to these: `net_sales` is the canonical calculated net (`brink_net_sales` is validation only), `is_catering` and `is_guest_order` are BOOLEAN, and customer metrics require `customer_type = 'person'`. Emails are lowercased at build since 2026-07-29, so `lower()` is defensive rather than required; stores 1111 and 999 are already excluded by the view itself (difference #4). **`email` is the ORDER email**
 — the address the guest gave for updates on that order, not the customer's — while the canonical
 customer email is `pulse.customers.email`, reaching this view only as the first fallback of
 `mapped_email` (steward 2026-08-24). Neither is an identity key; `mapped_cust_id` is. See
 `sales_ops.order_customer.md` → "Order email vs canonical email".
 
-### Added columns (21 since 2026-10-27)
+### Added columns (34, counted 2026-12-04)
 
 | Column | Type | Source | Description |
 |---|---|---|---|
+| `mapped_cust_id`, `mapped_email_domain`, `customer_type` | INT64 / STRING / STRING | `order_sequence` | The person key, the domain of the ruled person email, and the customer class. Not on the base table since 2026-09-08. Definitions in `sales_ops.order_sequence.md` |
+| `first_order_datetime`, `last_order_datetime` | DATETIME | `customer_attribute` | Store-local datetime of the customer's first / most recent order since 2023-03-06. **NULL** when absent |
 | `mapped_email_hash` | STRING | computed in `claude_pii.order_customer` | **New 2026-10-27.** `to_hex(sha256(lower(trim(mapped_email))))`, 64 hex chars, NULL when `mapped_email` is NULL. The only email-shaped column on this view. Joins to `claude.guest_feedback.email_hash` and `claude.loyalty_user.email_hash` (all three use the cater_-stripped, lower-cased, trimmed address). Count distinct of it is a count of distinct addresses, which is **not** a count of people: `mapped_cust_id` is the person key |
 | `customer_order_count` | INT64 | `order_sequence` | This order's sequence number for the customer. `1` = first order. **`coalesce(…, 0)`** — see the zero trap |
 | `days_since_prev_order` | INT64 | `order_sequence` | Days since that customer's previous order. **`coalesce(…, 0)`** — `0` on a first order *and* on an unidentified order |
@@ -142,7 +142,7 @@ customer email is `pulse.customers.email`, reaching this view only as the first 
 | `first_order_date` | DATE | `customer_attribute` | Customer's first order date **since 2023-03-06** — `min(first_order_date)` across all 1,331,693 customers is exactly 2023-03-06 (measured 2026-09-09), the same floor as `order_sequence`. There is no deeper "first ever" anywhere in the marts, so never scan `order_customer` history to get one. **NULL** when absent |
 | `last_order_date` | DATE | `customer_attribute` | Customer's most recent order date. **NULL** when absent |
 | `days_since_last_order` | INT64 | `customer_attribute` | Recency as of the attribute build. **NULL** when absent |
-| `customer_tenure_days` | DATE→INT64 | `customer_attribute` | Days between first order and the attribute build |
+| `customer_tenure_days` | INT64 | `customer_attribute` | Days between first order and the attribute build |
 | `orders_l365` | INT64 | `customer_attribute` | **New 2026-09-18.** The customer's order count in the 365 days ending `attribute_asof_date` (yesterday), person-only, store 1111/999 excluded, **catering included**. NULL on unidentified / non-person orders, same convention as `lifetime_net_sales`. Use it for spend / frequency tiers instead of re-aggregating this view (Asana 1218627569715877) |
 | `net_sales_l365` | FLOAT | `customer_attribute` | **New 2026-09-18.** Net sales over the same window. Ex-catering: `net_sales_l365 - catering_net_sales_l365` |
 | `catering_orders_l365` / `catering_net_sales_l365` | INT64 / FLOAT | `customer_attribute` | **New 2026-09-18.** The `is_catering` subset of the two columns above. Catering is **23.3% of chain-wide `net_sales_l365`** ($20.10M of $86.38M on the 2026-09-18 build), so the standard catering exclusion materially changes any top-spender list. The 30/90-day pairs exist on `sales_ops.customer_attribute` only |
@@ -157,6 +157,8 @@ customer email is `pulse.customers.email`, reaching this view only as the first 
 | `account_type` | STRING | `loyalty_user.member_program` | **Account-level** catering flag: `'individual'` / `'catering'` / `'both'` / NULL. Derived from the SessionM tier system — the canonical catering-vs-individual member split. **NULL for 62.9% of orders** (June 2026) because only loyalty members have it. Distinct from `is_catering`, which describes the *order*, not the account |
 
 > **`customer_attribute` is as-of *yesterday*, not real-time.** All `lifetime_*`, `first/last_order_date`, `days_since_last_order`, `customer_tenure_days`, `is_app_user`, `app_user_type`, `app_purchase_mode`, `guest_status`, `gender`, `birthday` and `age` values come from a daily build. They do **not** include today's orders, and on the current business date they lag. Don't expect `lifetime_order_count` to equal a `count(*)` you compute from this view over full history.
+>
+> **In standard time (since 2026-11-01) it is effectively as-of two days ago.** The build is pinned to 11:20 UTC, which is 04:20 MST, 42 minutes before the 05:02 MT full rebuild of the order marts gives yesterday's orders their identity. `attribute_asof_date` still reads yesterday, but that day is almost entirely missing: on 2026-12-04, 96 customers had `last_order_date` = 2026-12-03 against 10,550 person customers in the mart. Treat every `customer_attribute` column as one day older than `attribute_asof_date` until the schedule is moved (steward item).
 
 ---
 
@@ -204,12 +206,11 @@ Two rules fall out of this:
 - **`customer_order_count` and `lifetime_order_count` disagree by design.** They come from different joins with different population rules. Don't reconcile them; pick the one that matches the question.
 - **`account_type` ≠ `is_catering`.** `account_type` is the *account's* program membership (from the loyalty tier system); `is_catering` is whether *this order* was catering. A catering-program member ordering lunch for themselves is `account_type = 'catering'`, `is_catering = false`.
 - **`account_type` is NULL for non-members** (62.9% of June orders). `account_type is null` means "not a loyalty member or not matched," not "individual." Don't use it as a two-way flag.
-- **`revenue_category` here ≠ `revenue_category` in `sales_ops`.** See difference #2.
 - **`lifetime_guest_order_count` inherits a known upstream defect.** `is_guest_order` was historically an alias for `pulse_order_id is null`, carrying no loyalty information, so guest counts computed before the fix are wrong. The mart fix is written; a full-history rebuild is pending. Treat guest lifetime counts as provisional.
 - **First-time orders only go back to 2023-03-06** in the underlying `order_sequence`, so `customer_order_count = 1` means "first order since March 2023." `first_order_date` (from `customer_attribute`) has the **same floor** (corrected 2026-09-09 — an earlier version of this line said otherwise). Both are the canonical "first order"; a hand-rolled `min(business_date)` over `order_customer` from 2023-03-06 returns the identical population and just re-bills the scan (~2 GiB per run). Pre-2023-03-06 first orders are not answerable — say so.
 - **Sequence numbers are computed across all of a customer's orders, then filtered.** Mixed-type ids (30 in June 2026) show million-scale `customer_order_count` on their person rows — `mapped_cust_id` 19192 sits around 2.48M. Treat those as unreliable.
-- **Store 1111 is excluded by the view itself** (difference #4, documented 2026-08-13) — writing `store_id <> 1111` here is a harmless no-op; keep the habit for `sales_ops` tables where it's load-bearing. Sequence numbers upstream are still built *including* 1111 orders, so visible sequences can have gaps for customers who ever ordered there.
-- **It's a view, not a table** — but a cheap one since 2026-09-01. Before that date `claude.loyalty_user` was itself a view, and this view rebuilt the whole SessionM identity spine on every query: a 30-day aggregate cost 483k slot-ms / 623 MB / 6.8 s even when `account_type` wasn't selected. `loyalty_user` is now a table refreshed daily at 04:30 MT, and the same query costs 2.4k slot-ms / 62 MB / 0.65 s — about 4× the bare `sales_ops.order_customer` scan, which is the `order_sequence` + `customer_attribute` joins. If numbers you're reconciling were produced before 2026-09-01 nothing changed semantically; only the cost did. Standard users still have no write access, so for repeated multi-step work keep the partition filter tight.
+- **Stores 1111 and 999 are excluded by the view itself** (difference #4). Don't write the store predicate here (steward rule 2026-09-03); it is load-bearing only on `sales_ops` tables. The `order_sequence` build also excludes both stores (`store_id not in (1111,999)`, verified 2026-12-04), so test-store orders no longer count in `customer_order_count`.
+- **It's a view, not a table**, but a cheap one since 2026-09-01. Before that date `claude.loyalty_user` was itself a view, and this view rebuilt the whole SessionM identity spine on every query: a 30-day aggregate cost 483k slot-ms / 623 MB / 6.8 s even when `account_type` wasn't selected. `loyalty_user` is now a table rebuilt daily at 10:30 UTC (03:30 MST / 04:30 MDT), and the same query costs 2.4k slot-ms / 62 MB / 0.65 s, about 4× the bare `sales_ops.order_customer` scan, which is the `order_sequence` + `customer_attribute` joins. If numbers you're reconciling were produced before 2026-09-01 nothing changed semantically; only the cost did. Standard users still have no write access, so for repeated multi-step work keep the partition filter tight.
 - **Grain:** verified 713,575 rows = 713,575 distinct `brink_order_id` for June 2026, 0 duplicates. The historical `pulse.orders` fan-out defect was resolved by the 2026-07-29 full-history rebuild. Use `count(distinct brink_order_id)` if exact uniqueness matters on older data.
 
 ---

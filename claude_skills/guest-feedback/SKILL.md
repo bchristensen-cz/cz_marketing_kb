@@ -21,10 +21,10 @@ writing a non-trivial query.
 
 ## Hard rules
 
-1. **Never query `tattle.*` directly** for a business question. The raw tables keep the guest's typed name and phone in `_raw`, and one of the location ids is wrong (Tattle 110 = Brink 10). The views fix both.
+1. **Never query `tattle.*` directly** for a business question. The raw tables keep the guest's typed name and phone in `_raw`, and six location ids are not Brink ids. The views fix the name and phone and remap 110 (= Brink 10). **Not yet remapped (found 2026-12-04):** Tattle 91 / 92 / 96 / 97 / 99, which look like the 2026 openings Brink 191 San Tan Village / 192 Ocotillo / 196 Westgate / 197 Rexburg / 199 Tooele (matched on label and city, steward confirmation pending). Those rows carry the Tattle id in `store_id` with NULL `store_name` / `market` / `is_comp_store` (101 surveys and 308 reviews so far), and `store_id = 199` returns nothing. Until the views are redeployed, filter those stores on the Tattle id and label the NULL group by hand; never ship an unnamed store group.
 2. **Always filter `business_date`.** Every view is partitioned on it underneath. It is the **experience date**, not the submission date.
 3. **Say which rating you are quoting.** `avg_rating` over everything is a complaint-intake number (65% of rows are contact-form complaints). For "how are guests rating us", use `avg_experience_rating` from `guest_feedback_daily` or filter `feedback_type = 'experience survey'`, and remember those only exist from 2025-11-12.
-4. **An incident is every survey rated 1-3.** Not a judgement, a rule (28,621 of 28,621). "Open incidents" = `incident_status = 'open'`. "Did the store reply" = `incident_messaged`. "Recovered" is Tattle's outcome and can be set without a reply; do not read it as "replied".
+4. **An incident is opened for a survey rated 1-3, and never for 4-5.** 99.5% of 1-3 ratings carry one (30,615 of 30,782, 2026-12-04); 167 do not, so count incidents with `has_incident`, not with `rating <= 3`. "Open incidents" = `incident_status = 'open'`. "Did the store reply" = `incident_messaged`. "Recovered" is Tattle's outcome and can be set without a reply; do not read it as "replied".
 5. **Rates are computed after summing** (`countif(...) / count(*)`), never averaged across store rows.
 6. **Never paste a list of guest emails into SQL.** Hash one address in the query (below). A list belongs in a `scratch` table, not in query text that sits in the job log for 180 days.
 7. All datasets are read-only. Intermediate results go only to `marketing-data-442316.scratch`.
@@ -176,11 +176,11 @@ order by r.business_date desc
 
 - **Which kind of feedback?** Experience surveys, contact forms, public reviews, or all. A "complaints" question usually means contact forms plus negative experience surveys; a "ratings" question means experience surveys.
 - **Date basis.** `business_date` is the experience date; a "this week" count of submissions should use `created_at_local`.
-- **Store.** `store_id` / `store_name` / `market` are Brink-based and match `claude.store_info`.
+- **Store.** `store_id` / `store_name` / `market` are Brink-based and match `claude.store_info`, except the five unmapped 2026 openings in hard rule 1.
 
 ## Known gaps (log as `KB finding:` tasks, do not improvise)
 
-- No guest identity beyond the hashes: a feedback-to-customer join goes through `brink_order_id` (18% of surveys) or by hashing `oc.mapped_email` on the order side for a one-off.
+- No guest identity beyond the hashes: a feedback-to-customer join goes through `brink_order_id` (18% of surveys) or on `oc.mapped_email_hash = gf.email_hash` (same sha256 recipe on both sides, no address needed; `claude.order_customer` has no `mapped_email`).
 - `tattle.menu_level_feedback_daily` (per-item feedback) and `tattle.incident_reward_codes` are empty; item-level feedback is not available yet.
 - Public review text is Google and Grubhub only.
 - Tattle's "satisfied" rollup does not map to any survey-level timestamp exactly.

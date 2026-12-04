@@ -1,5 +1,5 @@
 -- Weekly menu / item-structure drift check.
--- Run by the scheduled task "Weekly menu drift check" (Mondays 07:00 America/Denver).
+-- Run by the scheduled task "Weekly menu drift check" (Mondays, about 13:07 UTC = 06:07 MST / 07:07 MDT).
 -- Reads only sales_ops.items, sales_ops.item_daily and sales_ops.items_snapshot. No order_lines scan.
 -- Every block is a standalone statement; run them one at a time, in order. Block 1 writes, the rest read.
 -- Window: wk = the last complete Mon-Sun week (Sunday = week_ending, steward rule 2026-09-09);

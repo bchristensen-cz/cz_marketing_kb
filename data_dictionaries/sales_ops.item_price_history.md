@@ -8,8 +8,14 @@ today's price and is not always current (see the gotchas).
   `sales_ops item_price_history (weekly)`, config `6b230d83-0000-2a0f-8214-14223bb4d56e`, `every monday 14:00` UTC
   (07:00 MST / 08:00 MDT). Full-history rebuild every run (`create or replace`), ~7 GB. Deployed 2026-12-02.
 - **Grain:** (`item_id`, `store_id`, `price_channel`, `price_seq`). Clustered on `item_id`, `store_id`.
-- **Coverage:** complete Mon-Sun weeks from 2018-08-13 to the Sunday before the run. Stores 1111 and 999 excluded.
-- **Size at first build (2026-12-02):** 271,335 rows, 102,047 current, 12,999 active (redeployed 2026-12-03 with `is_active` and the `IsCleared` filter; row count unchanged), 169,288 price changes, 1,118 items, 96 stores. Audited 2026-12-03: 0 FAIL, 119 re-derived rows matched on every field.
+- **Coverage:** complete Mon-Sun weeks from 2018-08-13 to the Sunday before the run. Stores 1111 and 999 excluded; store 9999 (no `store_info` row, 22 rows, NULL `store_name`) is present.
+- **Size at first build (2026-12-02):** 271,335 rows, 102,047 current, 12,999 active (table rebuilt by a manual job 2026-12-03 09:07 MT with `is_active` and the `IsCleared` filter; row count unchanged), 169,288 price changes, 1,118 items, 96 stores. Audited 2026-12-03: 0 FAIL, 119 re-derived rows matched on every field.
+- ⚠️ **Scheduled config text unverified (2026-12-04).** The config has run only twice, both manual triggers on
+  2026-12-02 (16:26 and 16:27 MT), and that text had neither `is_active` nor the `IsCleared` filter. The live
+  23-column table came from the manual 2026-12-03 job. Until the first Monday run (2026-12-07) is checked, do not
+  assume the config matches the repo script: if it still holds the 12-02 text, that run drops `is_active`, every
+  `where is_active` query fails, and cleared lines re-enter the price rule. The hourly order marts also read this
+  table for the Try 2 regular-price weights.
 - **Exposed to standard users** as the pass-through view [`claude.item_price_history`](claude.item_price_history.md) (2026-12-03).
 
 ## The rule
@@ -33,7 +39,7 @@ today's price and is not always current (see the gotchas).
 |---|---|---|
 | `item_id` | INTEGER | Brink item id. Joins `order_lines.item_id` and `sales_ops.items` |
 | `item_name`, `item_size` | STRING | Today's values from `sales_ops.items` (not historical) |
-| `store_id`, `store_name` | INTEGER / STRING | `store_name` from `sales_ops.store_info`; NULL for a few closed stores |
+| `store_id`, `store_name` | INTEGER / STRING | `store_name` from `sales_ops.store_info`; NULL for one store (22 rows, 2026-12-04) |
 | `price_channel` | STRING | `In-Store`, `Digital`, `Catering`, `Fundraiser`, or the aggregator for third party: `DoorDash`, `UberEats`, `GrubHub`, `Postmates`, `Google`. Store 50 (food truck) lands in `Catering` under the finance rule. Derived from `order_customer.revenue_category`, with `Third_Party` split by `destination` (each aggregator has its own markup) and pre-2023 `Other` folded into `In-Store` |
 | `price_seq` | INTEGER | 1 = first price seen for the cell, then +1 per change |
 | `price` | FLOAT | Unit list price rung, rounded to cents, before modifiers and discounts |

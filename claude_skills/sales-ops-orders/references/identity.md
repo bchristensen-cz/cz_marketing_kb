@@ -65,9 +65,17 @@ in the answer and exclude or caveat those dates** rather than reporting the numb
 > **Today's date will always read ~0–2% `pct_sm_linked` and that is normal.** SessionM ingestion
 > is three scheduled steps — S3→GCS transfer 03:45, GCS→`staging.sm_*` loader 03:55,
 > `staging`→`sessionM.*` merge **04:07** (all MT; re-sequenced 2026-09-08/09) — followed by
-> `claude.loyalty_user` 04:30, the **full-history `order_customer` + `order_sequence` rebuild at
-> 05:02**, and `customer_attribute` 05:20. Yesterday therefore has its ~30% loyalty identity from
+> the **full-history `order_customer` + `order_sequence` rebuild at 05:02 MT** (Denver wall
+> clock, does not move at DST). Yesterday therefore has its ~30% loyalty identity from
 > ~05:10 MT; the hourly intraday runs (08:02–23:02) reload **today only**.
+>
+> ⚠️ `claude.loyalty_user` (10:30 UTC) and `customer_attribute` (11:20 UTC) are UTC-anchored:
+> 04:30 / 05:20 in MDT, but **03:30 / 04:20 in MST, before the merge and before the rebuild**
+> (verified 2026-12-04). In standard time `loyalty_user` reads the previous morning's SessionM
+> extract, and `customer_attribute` is missing almost all of its `attribute_asof_date` day
+> (96 customers with `last_order_date` = 2026-12-03 against 10,550 in the mart). Until the
+> schedules are moved, treat `customer_attribute` and the `lifetime_*` / `*_l365` columns on
+> `claude.order_customer` as one day older than `attribute_asof_date`.
 >
 > - **Never apply the 15% rule to the current business date** — guaranteed false positive.
 >   Yesterday is fair game after ~05:15 MT.

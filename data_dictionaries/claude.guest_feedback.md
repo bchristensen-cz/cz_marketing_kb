@@ -31,8 +31,9 @@ cafezupas.com/talk forms: Loyalty & App, Other Feedback, Menu & Nutrition, Cater
 Catering Rewards & App, and the retired Experience Feedback form (2024-04 to 2026-06-02).
 A contact form has a multiple-choice `request_type` and a free-text `comment`. Contact
 forms are complaint intake, so the overall rating distribution is 1: 51%, 2: 14%, 3: 15%,
-4: 7%, 5: 13% and **the average rating is not a satisfaction score**. Every survey rated
-1-3 opens an **incident** (28,621 of 28,621 rated 1-3; 0 of 6,988 rated 4-5), which is
+4: 7%, 5: 13% and **the average rating is not a satisfaction score**. A survey rated
+1-3 opens an **incident**, and a 4-5 never does (28,621 of 28,621 rated 1-3 on 2026-10-20;
+30,615 of 30,782 = 99.5% on 2026-12-04, with 167 rated 1-3 carrying none; 0 rated 4-5), which is
 Tattle's guest-recovery workflow: a manager sees it, replies, and Tattle records recovery.
 
 ## `claude.guest_feedback` columns
@@ -42,7 +43,7 @@ Tattle's guest-recovery workflow: a manager sees it, replies, and Tattle records
 | `survey_id` | INT64 | Tattle survey id, unique |
 | `business_date` | DATE | **The experience date** (local), from `experience_at_local`, not the submission date. Partition column |
 | `week_ending` | DATE | Sunday, from `date_dim` |
-| `store_id` | INT64 | Brink store id. Tattle's id 110 (Valley Fair) is remapped to Brink 10 in the view; see gotchas. Never NULL as of 2026-10-20 |
+| `store_id` | INT64 | Brink store id. Tattle's id 110 (Valley Fair) is remapped to Brink 10 in the view. ⚠️ Five 2026 openings still carry Tattle ids 91/92/96/97/99 instead of their Brink ids, with NULL `store_name` / `market`; see gotchas. Never NULL as of 2026-10-20 |
 | `store_name`, `market`, `is_comp_store` | | From `store_info`; `market` = `store_state` (full state name) |
 | `tattle_location_id` | INT64 | Tattle's own location id |
 | `feedback_type` | STRING | `'experience survey'` or `'contact form'` (see above) |
@@ -66,8 +67,8 @@ Tattle's guest-recovery workflow: a manager sees it, replies, and Tattle records
 | `snapshot_count`, `question_count` | INT64 | How many category rows / question rows the survey has |
 | `email_hash`, `phone_hash` | STRING | SHA-256 hex. `email_hash = to_hex(sha256(lower(trim(email))))`, verified on 6,368 of 6,368 order-joined rows. `phone_hash = to_hex(sha256('1' || <10 digits>))`, verified on 610 of 623 (the rest are formatting cases). Never NULL for email; `has_phone` says whether the phone hash is real |
 | `has_email`, `has_phone` | BOOL | Whether the guest left one |
-| `incident_id`, `has_incident` | | Incident opened for the survey (every rating 1-3) |
-| `incident_status` | STRING | Derived, highest stage reached: `recovered` > `resolved` > `replied` > `seen` > `open`; NULL when no incident (rating 4-5) |
+| `incident_id`, `has_incident` | | Incident opened for the survey (99.5% of ratings 1-3, never 4-5). Count incidents with `has_incident`, not `rating <= 3` |
+| `incident_status` | STRING | Derived, highest stage reached: `recovered` > `resolved` > `replied` > `seen` > `open`; NULL when no incident (every 4-5, and the 0.5% of 1-3 without one) |
 | `incident_reviewed` / `_messaged` / `_resolved` / `_recovered` | BOOL | The four Tattle stage flags |
 | `incident_*_at_utc` | TIMESTAMP | The four Tattle stage timestamps |
 | `hours_to_reply` | INT64 | `messaged_at - created_at` in hours. Quartiles over all history: 0 / 41 / 137 / 697 hours, so quote the median, not the mean |
@@ -118,12 +119,13 @@ averaged across rows.
 ## `claude.online_reviews`
 
 Public reviews Tattle aggregates: GOOGLE 22,486, YELP 3,124, GRUBHUB 1,761, BING 260,
-APPLE 233 (through 2026-02). `rating` is FLOAT 1-5. `review_text` is present on Google and
-Grubhub only (Yelp, Bing and Apple arrive without text). `reviewer` is the public display
+APPLE 233 (through 2026-02). `rating` is FLOAT 1-5. `review_text` is essentially Google and
+Grubhub only (Yelp and Apple none, Bing 4 rows). `reviewer` is the public display
 name. `response_count` / `has_response` / `response_text` / `response_status` /
 `responded_at_utc` carry the store's public reply (the latest `Published` one; a review can
-have up to 57 response rows, which are reply threads). 55% of reviews have a reply; 61% of
-Google reviews. `business_date` is the review date in UTC.
+have up to 57 response rows, which are reply threads). 55% of reviews had a reply and 61% of
+Google reviews on 2026-10-20; 52.4% (15,395 of 29,388) and 58.5% on 2026-12-04, when the provider
+counts were GOOGLE 23,823 / YELP 3,284 / GRUBHUB 1,786 / BING 262 / APPLE 233. `business_date` is the review date in UTC.
 
 ## Gotchas
 
@@ -136,6 +138,16 @@ Google reviews. `business_date` is the review date in UTC.
 - **Store 110 is Valley Fair's Tattle id; Brink is 10.** Remapped in every view. Until the
   loader is fixed (`tattle.locations.store_id`), a query on `tattle.*` directly must do the
   same or 248 surveys lose their store name.
+- **🚨 Five new stores are NOT remapped yet (found 2026-12-04).** Tattle ids 91, 92, 96, 97 and 99
+  are not Brink ids. Matched on Tattle label and city they are most likely Brink 191 (San Tan
+  Village), 192 (Ocotillo), 196 (Westgate), 197 (Rexburg) and 199 (Tooele), the pattern being
+  Brink id minus 100; the steward has not yet confirmed the pairs. Until the five views are
+  redeployed, these rows carry the Tattle id in `store_id` with NULL `store_name`, `market` and
+  `is_comp_store`: 101 surveys (2026-10-22 to 12-03), 308 online reviews and 65
+  `guest_feedback_daily` rows as of 2026-12-04. Consequences: `store_id = 199` returns nothing
+  for Tooele, and any by-store or by-market breakdown grows an unnamed group. Work around it by
+  filtering on the Tattle id (`store_id in (91, 92, 96, 97, 99)`), labelling the result as a
+  provisional mapping, and never shipping the NULL-named group unexplained.
 - **The raw tables carry PII.** `tattle.surveys._raw` and `tattle.incidents._raw` keep the
   guest's typed name and phone inside `questions[].answerText`, and `survey_questions`
   keeps the rows (with `answer_text` nulled). The views never expose `_raw`; do not read it

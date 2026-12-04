@@ -8,7 +8,7 @@
 | Grain | 1 row per `sessionM.user_point_transactions.point_transaction_id` (~11.6M rows) |
 | Upstream | `sessionM.user_point_transactions`, `sessionM.point_accounts`, `sessionM.point_sources`, `claude.loyalty_user` |
 | Build script | `sql/claude.loyalty_views.sql` |
-| Created | 2026-07-28 |
+| Created | 2026-07-28; last redeployed 2026-10-27 |
 
 ## Columns
 
@@ -17,7 +17,6 @@
 | `point_transaction_id` | STRING | Primary key (GUID) |
 | `user_id` | STRING | SessionM user id |
 | `sm_external_user_id` | INTEGER | Joins to `sales_ops.order_customer.sm_external_user_id` |
-| `email` | STRING | |
 | `point_account_name` | STRING | `Spendable Points` or `Catering Spendable Points` |
 | `point_account_id` | STRING | |
 | `activity_date` | DATE | **Business date of the transaction** (from `time_of_occurrence`). Filter and group on this |
@@ -39,6 +38,8 @@
 | `point_source_name` | STRING | From `point_sources` (8 rows) |
 | `member_program` | STRING | `individual` / `catering` / `both` / NULL |
 | `catering_tier_name` | STRING | Catering members only |
+
+No `email` column since 2026-10-27 (PII review, D-046). Join `claude.loyalty_user` on `user_id` for `email_hash` / `email_domain`.
 
 ## `activity_type` classification
 

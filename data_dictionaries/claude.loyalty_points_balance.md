@@ -8,7 +8,7 @@
 | Grain | 1 row per `user_id` × `point_account_id` |
 | Upstream | `sessionM.user_point_accounts`, `sessionM.point_accounts`, `claude.loyalty_user` |
 | Build script | `sql/claude.loyalty_views.sql` |
-| Created | 2026-07-28 |
+| Created | 2026-07-28; last redeployed 2026-10-27 |
 
 ## Columns
 
@@ -16,7 +16,6 @@
 |---|---|---|
 | `user_id` | STRING | SessionM user id. Join key to other `loyalty_*` views |
 | `sm_external_user_id` | INTEGER | Joins to `sales_ops.order_customer.sm_external_user_id` |
-| `email` | STRING | |
 | `point_account_name` | STRING | `Spendable Points` (individual) or `Catering Spendable Points`. Which **bucket the points sit in** |
 | `point_account_id` | STRING | GUID of the point account |
 | `current_balance` | FLOAT | **Canonical current balance.** Spendable points available now |
@@ -29,6 +28,8 @@
 | `account_updated_date` | DATE | Last balance change |
 | `is_account_rule_violation` | BOOLEAN | TRUE = this member holds **both** point accounts, which should never happen. 264 members |
 | `is_duplicate_source_row` | BOOLEAN | TRUE = upstream had >1 row for this member/account pair; the view summed them. 9 pairs |
+
+No `email` column since 2026-10-27 (PII review, D-046). Join `claude.loyalty_user` on `user_id` for `email_hash` / `email_domain`.
 
 ## Point accounts
 

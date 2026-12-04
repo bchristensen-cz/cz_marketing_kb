@@ -30,7 +30,8 @@ The `claude` dataset is authorized on `sales_ops` at the dataset level
 One: the history window is a **rolling 3 years**, `business_date >= date_trunc(date_sub(
 current_date, interval 3 year), year)`, the same rule as `claude.order_customer` and
 `claude.order_lines`. On 2026-10-26 that is 2023-01-01 forward, 501,611 rows = 501,611 in the
-parent over the same window. Truncation is **silent**: an older range returns zero rows, not an
+parent over the same window (516,315 rows on 2026-12-04, first date 2023-01-02). The floor moves
+to 2024-01-01 on 2027-01-01, when calendar 2023 leaves the view. Truncation is **silent**: an older range returns zero rows, not an
 error, which reads as "no sales". Check the window before reporting an empty result.
 
 ## Columns

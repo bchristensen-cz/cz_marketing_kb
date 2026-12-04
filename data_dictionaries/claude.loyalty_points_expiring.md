@@ -8,7 +8,7 @@
 | Grain | 1 row per `user_id` × `point_account_name` × `expires_on` |
 | Upstream | `sessionM.user_point_transactions`, `sessionM.point_accounts`, `claude.loyalty_user` |
 | Build script | `sql/claude.loyalty_views.sql` |
-| Created | 2026-07-28 |
+| Created | 2026-07-28; last redeployed 2026-10-27 |
 
 ## Columns
 
@@ -16,7 +16,6 @@
 |---|---|---|
 | `user_id` | STRING | SessionM user id |
 | `sm_external_user_id` | INTEGER | Joins to `sales_ops.order_customer.sm_external_user_id` |
-| `email` | STRING | |
 | `point_account_name` | STRING | `Spendable Points` or `Catering Spendable Points` — determines which expiration rule applies |
 | `expires_on` | DATE | **The business expiration date.** The last day the points are usable |
 | `sessionm_sweep_date` | DATE | `expires_on + 1 day` — when SessionM's batch actually removes them |
@@ -28,6 +27,8 @@
 | `lot_count` | INTEGER | Number of credit lots rolled into the bucket |
 | `member_program` | STRING | `individual` / `catering` / `both` / NULL |
 | `catering_tier_name` | STRING | Catering members only |
+
+No `email` column since 2026-10-27 (PII review, D-046). Join `claude.loyalty_user` on `user_id` for `email_hash` / `email_domain`.
 
 ## Expiration rules (steward, 2026-07-28)
 

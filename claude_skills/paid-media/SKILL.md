@@ -37,6 +37,11 @@ run on the two `claude` views.
    windsor.ai backfill gaps, not paused campaigns. **The first month with all four continuing
    platforms present is 2026-01.** Any YoY that reaches into 2024 must either be refused or
    stated as "platform X has no data for N of these months".
+   **🚨 Google Ads and Snapchat stop at 2026-09-15** (measured 2026-12-04): no rows for either
+   after that date, and Snapchat reach stops at `reach_week` 2026-09-13. Facebook and TikTok
+   continue. This is a windsor.ai feed gap, not paused media. Any window reaching past
+   2026-09-15 covers Facebook and TikTok only: say so in the answer, and check
+   `max(business_date)` per platform before quoting a cross-platform total.
 3. **🚨 TikTok conversions are not final for about a week.** 52.6% of a day's eventual
    conversions are visible one day later, 82.3% after two, 88.0% after seven and still climbing.
    Spend is final immediately. So: don't quote TikTok CPA or ROAS on a window ending within the
@@ -205,8 +210,8 @@ spend and call it ROAS.
 
 On top of `ask-a-data-question`, resolve these before running a media query:
 
-1. **Window** — and check it against the coverage table. If it reaches before 2026-01, name which
-   platforms are missing months.
+1. **Window**, and check it against the coverage table. If it reaches before 2026-01 or past
+   2026-09-15, name which platforms are missing.
 2. **Platforms** — all five, or named ones? Spotify has no conversions; Google and Spotify have no
    reach.
 3. **Catering** — include or exclude `Cafe Zupas Catering` (Facebook only)?

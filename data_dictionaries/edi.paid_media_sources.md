@@ -8,8 +8,8 @@ Profiled end to end 2026-09-11. Every figure below was measured, not estimated.
 
 ## The pipeline
 
-windsor.ai → `staging.edi_*` (full-refresh) → `edi.*` (scheduled query, **daily 04:01–04:02 MT**,
-verified from `create_timestamp` on the TikTok snapshot table). The load deletes by observed key
+windsor.ai → `staging.edi_*` (full-refresh) → `edi.*` (scheduled query, **daily 10:00 UTC = 03:00 MST /
+04:00 MDT**; the config is pinned to UTC, observed 03:00 MT on 2026-12-03 and 12-04). The load deletes by observed key
 set rather than by date window — see the "restate by observed key set" pattern in
 `history/query_log_reviews/2026-08.md`.
 
@@ -28,6 +28,10 @@ connections. Freshness is checked on `max(create_timestamp)` in
 | `tiktok_daily` | 10,673 | 2024-01-01 → 2026-09-10 | 828 | 62 | `CZ Ads` | $220,013.02 |
 | `snapchat_daily` | 3,273 | 2025-11-13 → 2026-09-10 | 288 | 16 | `Cafe Zupas Self Service` | $69,735.51 |
 | `spotify_daily` | 44 | 2026-03-21 → 2026-05-27 | 44 | 2 | `Cafe Zupas` | $8,131.66 |
+
+Coverage above is as of 2026-09-11. **Measured 2026-12-04: `google_ads_daily` and `snapchat_daily`
+have no rows after 2026-09-15**, while `facebook_daily` and `tiktok_daily` run through 2026-12-03.
+See gotcha 1.
 
 All five: partitioned on `date`, clustered on `datasource, account_name, campaign, ad_group_name`
 (`ad_set` on Spotify). `datasource` is a **constant per table** (`facebook`, `google_ads`,
@@ -111,6 +115,12 @@ is a **windsor.ai backfill limit, not a dark period**. Treat every one of these 
 **The first month with all four continuing platforms present is 2026-01.** State the window on
 any answer that reaches before it.
 
+**🚨 Google Ads and Snapchat stop at 2026-09-15** (measured 2026-12-04). Neither platform has a
+row after that date, and the Snapchat reach tables stop at `reach_week` 2026-09-13. The tables
+are still rewritten daily, so the gap is in the windsor.ai feed, not the load. A window past
+2026-09-15 holds facebook and tiktok only and looks complete; check `max(date)` per platform and
+say which platforms are present.
+
 ### 2. 🚨 TikTok conversions keep growing for a week — spend does not
 
 From `tiktok_daily_snapshot_history`, 76–82 dates per lag, 2026-06-10 → 2026-08-31:
@@ -188,11 +198,11 @@ Reach is deduplicated **within one (platform, campaign, reach_week)** and nowher
 across campaigns, across weeks, or across `reach_level` counts the same person many times. There
 is no de-duplicated total-audience number in this dataset.
 
-### 7. Reach weeks start Sunday; the CZ business week is Mon–Sat
+### 7. Reach weeks are Sun–Sat; the CZ week is Mon–Sun labelled by its Sunday
 
-`reach_week` is a **Sunday** on 100% of rows in all six tables. It does not align with the Cafe
-Zupas Mon–Sat business week, nor with `claude.date_dim.week_ending`. Never join reach weeks to a
-sales week without saying they are offset.
+`reach_week` is the **Sunday that STARTS the reach week**, on 100% of rows in all six tables. The
+CZ week runs Mon–Sun and is labelled by its Sunday (`claude.date_dim.week_ending`), so the two are
+offset by one day: equal labels share only that Sunday, and the CZ week that overlaps a reach week on six days has `week_ending = reach_week + 7`. Never join reach weeks to a sales week without saying so.
 
 ### 8. There is no store key anywhere in `edi` — and media is not reported by store
 

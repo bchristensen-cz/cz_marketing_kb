@@ -22,7 +22,7 @@ Read from `INFORMATION_SCHEMA.VIEWS.view_definition`, not from documentation:
 |---|---|
 | `claude.order_customer` | `store_id not in (1111, 999)` ✅ |
 | `claude.order_lines` | `store_id not in (1111,999)` ✅ |
-| `claude.order_payment_tender` | `store_id not in (1111, 999)` ✅ (fixed 2026-08-20; was `<> 1111` only) |
+| `claude.order_payment_tender` | no store predicate in the view; the base build excludes 1111 and 999, so no test-store rows reach it ✅ (0 rows 2026-11-27 to 12-03) |
 | `claude.order_line_discount_detail` | `store_id not in (1111,999)` ✅ (fixed 2026-08-20; previously relied on its base build) |
 | `claude.store_info` | `store_id not in (0, 901, 9001)` — a different list for a different purpose (non-store dimension rows) |
 | every `sales_ops.*` table | **nothing** — the filter is entirely yours |

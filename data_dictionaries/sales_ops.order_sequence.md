@@ -2,7 +2,7 @@
 
 > # 🔁 Redefined 2026-09-08 — this table now OWNS customer identity
 >
-> With the 2026-09-08 16:16 MT rebuild, `mapped_cust_id`, `mapped_email`, `mapped_email_domain` and `customer_type` **left `sales_ops.order_customer` and are computed here**, and `mapped_cust_id` itself changed definition: it is no longer `coalesce(pulse_customer_id, sm_external_user_id)` but a coalesce (seven branches on 2026-09-08, **five since 2026-09-09**) that routes each order through the new `sales_ops.cust_map` email→account table (see Columns). Anything keyed on the old `mapped_cust_id` (`customer_attribute`, Braze external ids, cohorts saved before 2026-09-08) will re-key for some customers. Rebuilt in full on every run of the chained query `sql/sales_ops.order_marts.sql`, so history is always on the newest definition. Now **8 columns** (the "exactly six columns" note below is from 2026-07-29).
+> With the 2026-09-08 16:16 MT rebuild, `mapped_cust_id`, `mapped_email`, `mapped_email_domain` and `customer_type` **left `sales_ops.order_customer` and are computed here**, and `mapped_cust_id` itself changed definition: it is no longer `coalesce(pulse_customer_id, sm_external_user_id)` but a coalesce (seven branches on 2026-09-08, **five since 2026-09-09**) that routes each order through the new `sales_ops.cust_map` email→account table (see Columns). Anything keyed on the old `mapped_cust_id` (`customer_attribute`, Braze external ids, cohorts saved before 2026-09-08) will re-key for some customers. Rebuilt in full on every run of the chained query `sql/sales_ops.order_marts.sql`, so history is always on the newest definition. Now **12 columns** (the four provenance columns were added 2026-10-23; the "exactly six columns" note below is from 2026-07-29).
 
 **One row per order that has a `mapped_cust_id`.** Customer order sequencing and recency. Split out of `sales_ops.order_customer` on 2026-07-24 so the window functions are computed over **full history on every run** instead of being scoped to the reload window.
 
@@ -13,12 +13,12 @@ Use this table for anything involving *where an order sits in a customer's histo
 | Property | Value |
 |---|---|
 | Grain | 1 row per `brink_order_id`, for every order with a non-null `mapped_cust_id` (all customer types) |
-| Row count | ~10.5M rows, earliest `business_date` **2023-03-06** (see Gotchas) |
+| Row count | ~12.3M rows (2026-12-04), earliest `business_date` **2023-03-06** (see Gotchas) |
 | Partitioned by | `business_date` (DAY) — **always filter on it** |
 | Clustered by | `brink_order_id`, `mapped_cust_id` |
-| Refresh | `create or replace` in full on **every run** of the chained order-marts scheduled query (statement 2, right after `order_customer` commits) — hourly at :02, 5am full refresh, 8am–11pm intraday, hours 0–4 / 6–7 skip. Since 2026-09-08 also reads `sales_ops.cust_map` (rebuilt daily 04:00 MT) and `pulse.customers`. Cost measured 2026-07-24: ~420 MB scanned, ~97 slot-seconds per run (pre-rework). |
+| Refresh | `create or replace` in full on **every run** of the chained order-marts scheduled query (statement 2, right after `order_customer` commits), hourly at :02, 5am full refresh, 8am–11pm intraday, hours 0–4 / 6–7 skip. The hour is Denver wall clock, so 05:02 does not move at DST. Since 2026-09-08 also reads `sales_ops.cust_map` (rebuilt daily 10:15 UTC = 03:15 MST / 04:15 MDT, always before the 05:02 run) and `pulse.customers`. Cost measured 2026-07-24: ~420 MB scanned, ~97 slot-seconds per run (pre-rework). |
 | Source build script | `sql/sales_ops.order_marts.sql` (statement 2, after the `order_customer` transaction) |
-| Upstream | `sales_ops.order_customer`, `sales_ops.cust_map` (2026-09-08), `pulse.customers` (2026-09-08, for `mapped_email` / `customer_type`) |
+| Upstream | `sales_ops.order_customer`, `sales_ops.cust_map` (2026-09-08), `pulse.customers` (2026-09-08, for `mapped_email` / `customer_type`), `pulse.order_customers` (2026-10-22, provenance timestamps, deduped per `order_id`) |
 
 ## Columns
 
@@ -34,13 +34,13 @@ Use this table for anything involving *where an order sits in a customer's histo
 | `mapped_email_source_system` | STRING | **New 2026-10-23.** `pulse.customers` when the mapped customer has an account email (it then wins), else `pulse.order_customers` (the order email); NULL when `mapped_email` is NULL. 11,563,250 / 107,385 / 1,830 NULL on 2026-10-23. |
 | `mapped_email_source_updated_at` | TIMESTAMP | **New 2026-10-23.** `updated_at` of the row named by `mapped_email_source_system`, UTC. `pulse.order_customers` is deduped to one row per `order_id` (latest `updated_at`) before the join. |
 | `customer_type` | STRING | **Computed here since 2026-09-08** (was copied from `order_customer`) from `coalesce(pulse.customers.email, order email)`: `kiosk` = `%outdoor%@cafezupas.com`; `aggregator` = `%ezcater%@zupas.com` or `checkmate_user@cafezupas.com`; `internal` = `@cafezupas.com`, `@tkxel.com`, `@tkxel.io`; else `person`. **`%doordash.com` and `%itsacheckmate.com` no longer classify as `aggregator`** — those orders are gated out of `mapped_cust_id` upstream by `is_sys_order_email` and mostly never reach this table. Order-level, so it can vary across one customer's rows. **Added 2026-07-27** so callers can filter here instead of joining back. |
-| `customer_order_count` | INTEGER | Sequential order number for this customer, 1 = first order. Ordered by `order_datetime`, tie-broken by `brink_order_id`. Computed across **all** the customer's orders, not just person ones. **Renamed from `order_count`.** |
+| `customer_order_count` | INTEGER | Sequential order number for this customer, 1 = first order. Ordered by `order_datetime_local`, tie-broken by `brink_order_id`. Computed across **all** the customer's orders, not just person ones. **Renamed from `order_count`.** |
 | `days_since_prev_order` | INTEGER | Days between this order's `business_date` and the customer's previous order (any type). NULL on the first order. |
 
 ### 🛑 `lifetime_customer_order_count` was DROPPED 2026-07-29 — breaking change
 
 The column **no longer exists**. Any query referencing it now fails with
-`Unrecognized name: lifetime_customer_order_count`. Live schema is exactly six columns:
+`Unrecognized name: lifetime_customer_order_count`. On 2026-07-29 the schema was six columns (12 today, see Columns):
 `brink_order_id`, `business_date`, `mapped_cust_id`, `customer_type`, `customer_order_count`,
 `days_since_prev_order`.
 
@@ -53,7 +53,7 @@ is one unambiguous source for lifetime orders.
 | | `order_sequence` (dropped) | `customer_attribute.lifetime_order_count` |
 |---|---|---|
 | Customer types | **All** | **`person` only** |
-| Store 1111 | Included | **Excluded** |
+| Store 1111 | Included then; excluded at build today (with 999) | **Excluded** |
 | Freshness | Current (rebuilt every run) | **As of yesterday** (`attribute_asof_date`) |
 | History floor | 2023-03-06 | 2023-03-06 (same in practice) |
 | Mixed-id distortion | Yes — million-scale on person rows | No — computed on person orders only |
@@ -94,12 +94,12 @@ Why this order: catering accounts are their own identity population, so they nev
 
 ## Scope
 
-**Every order with a `mapped_cust_id`.** The only build filter is `mapped_cust_id is not null` — there is no `customer_type` restriction. `customer_type` is carried as a column so the caller filters.
+**Every order with a `mapped_cust_id`, outside the test stores.** Build filters: `store_id not in (1111, 999)` and `mapped_cust_id is not null`. There is no `customer_type` restriction. `customer_type` is carried as a column so the caller filters.
 
 > ### ⚠️ The build script's comment contradicts the build script's code
 >
-> As of the 2026-07-29 deployed version, the header comment above `order_sequence` in
-> `sql/sales_ops.order_customer.sql` reads *"Restricted to `customer_type = 'person'`: kiosk
+> The header comment above `order_sequence` (in `sql/sales_ops.order_customer.sql` on 2026-07-29, now at
+> `sql/sales_ops.order_marts.sql` lines ~424-426, still present 2026-12-04) reads *"Restricted to `customer_type = 'person'`: kiosk
 > terminals, internal accounts and the third-party aggregator id are not people and would
 > poison sequence/lifetime counts."*
 >
@@ -151,7 +151,7 @@ temporary workaround.
 >
 > So: filter `customer_type = 'person'` for customer metrics — that rule is unchanged and still required — but treat sequence and lifetime values on mixed ids as unreliable. If you need true per-person sequencing for a mixed id, recompute the window over its person orders only.
 
-Consequence: **this table does not cover every order.** Roughly 47% of orders have no identified customer and so have no row here. Never compute sales or order totals from this table — drive from `order_customer` and use this one as the enrichment.
+Consequence: **this table does not cover every order.** Roughly 43-47% of orders (43% in 2026-11-27 to 12-03) have no identified customer and so have no row here. Never compute sales or order totals from this table, drive from `order_customer` and use this one as the enrichment.
 
 ## Join pattern
 
@@ -164,10 +164,10 @@ from `marketing-data-442316`.sales_ops.order_customer oc
 	left join `marketing-data-442316`.sales_ops.order_sequence os
 	on os.brink_order_id = oc.brink_order_id
 	and os.business_date = oc.business_date
+	and os.business_date between @start and @end   -- partition-prune BOTH tables, inside the join so it stays a left join
 where 1=1
 and oc.business_date between @start and @end
-and os.business_date between @start and @end   -- partition-prune BOTH tables
-and oc.store_id <> 1111
+and oc.store_id not in (1111, 999)
 group by 1
 order by 1
 ```
@@ -178,8 +178,8 @@ Join on **both** `brink_order_id` and `business_date` so the optimizer can prune
 
 - **History starts 2023-03-06**, not 2018-08-07 like `order_customer`. That is the earliest order with an identified customer, so pre-2023 orders have no sequence row at all. A `customer_order_count = 1` therefore means "first order since March 2023", not necessarily first-ever. Don't present it as a true first-order flag for long-horizon cohort work without saying so.
 - **A missing row is not an error** — it means the order had no `mapped_cust_id`. Use `left join` and treat NULL as unidentified; an inner join silently drops ~47% of orders.
-- **Store 1111 is not excluded here.** The sequence is built across all stores, so a customer with test-store orders has those counted in their sequence. Filter `store_id <> 1111` on `order_customer` for reporting; be aware the sequence numbers themselves may include them.
-- Sequence ordering uses `order_datetime` (store-local). For catering and advance orders that closed on a later day, `order_datetime` falls back to `promise_time` — so sequence order can differ slightly from `business_date` order.
+- **Stores 1111 and 999 are excluded at build** (`store_id not in (1111, 999)`), so test-store orders have no row here and do not count in `customer_order_count` / `days_since_prev_order` (verified 2026-11-27 to 12-03: 156 store-1111 orders in `order_customer`, 0 sequence rows).
+- Sequence ordering uses `order_datetime_local` (store-local). For catering and advance orders that closed on a later day, it falls back to `promise_time`, so sequence order can differ slightly from `business_date` order.
 - Rebuilt in full every run, so values are stable and consistent across the whole table at any point in time — but they **can change between runs** if a backfill inserts an order into the middle of a customer's history. Don't cache sequence numbers in downstream saved results.
 - **`lifetime_customer_order_count` no longer exists** (dropped 2026-07-29). Use `sales_ops.customer_attribute.lifetime_order_count` — see the breaking-change note above for how the two differ.
 - **No pre-filtering as of 2026-07-27.** Earlier versions of this table were restricted to `customer_type = 'person'` plus a customer-level guard. Both were removed deliberately. Any saved query that assumed the table was already person-only now needs an explicit `customer_type = 'person'`.

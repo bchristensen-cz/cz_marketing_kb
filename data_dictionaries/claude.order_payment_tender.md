@@ -5,7 +5,7 @@
 
 **Since 2026-10-05 the view is a thin wrapper** (`select * ... where business_date >= 3-year
 window`) over the table **`sales_ops.order_payment_tender`**, rebuilt by a **daily scheduled
-`create or replace table`** (07:00 MT; `scheduled_query_*` jobs), partitioned by
+`create or replace table`** (14:00 UTC = 07:00 MST / 08:00 MDT; `scheduled_query_*` jobs), partitioned by
 `business_date`, clustered by `store_id, primary_tender`. The table reads the raw payment
 tables (`pulse.order_payments`, `pulse.stripe_order_payments`, `pulse.tenders`,
 `brink.brinkOrderPayment`, `brink.brinkTenders`). Scripts:
@@ -41,7 +41,7 @@ the stable name users query.
 | `primary_tender` | STRING | The largest tender on the order (first element of `tenders`). NULL when `tenders` is empty (`'discount'` / `'no_payment'`). Use it for a clean one-value-per-order breakdown instead of bucketing comma strings. Cluster column |
 | `tenders` | ARRAY<STRUCT<tender STRING, amount NUMERIC>> | **Per-tender amounts.** One element per distinct tender name, ordered by amount desc. Same source rule as `payment_tender`: pulse settled payments if the order has any, else brink. Empty array (never NULL) for `'discount'` / `'no_payment'`. See "Per-tender amounts" below |
 | `tender_count` | INTEGER | Number of elements in `tenders` (distinct tender names, same source). `1` for a single tender, `2+` for a split, **`0` for `'discount'` / `'no_payment'`**. Never NULL. Added 2026-10-02 |
-| `total_payment_amount` | FLOAT | Amount tendered, **always from Brink** (even when `tenders` came from pulse). **Duplicates `order_customer.total_payment_amount`** (verified 128,806 of 128,829 orders match over 7 days) |
+| `total_payment_amount` | FLOAT | Amount tendered, **always from Brink** (even when `tenders` came from pulse). **Duplicates `order_customer.total_payment_amount`** when a Brink payment row exists. **NULL (not 0) when the order has no Brink payment row**, about 3% of orders, mostly `discount` / `no_payment`; `order_customer` shows 0 there. Sums agree; `is null` / `= 0` tests do not (2026-11-27 to 12-03: 168,745 of 174,257 orders equal, 5,492 NULL here and 0 there, 20 differ) |
 
 Tips and change are **not** on this view as columns — read `total_tip_amount` and
 `total_change` from `order_customer`.
@@ -86,13 +86,17 @@ Worked example: order `2487069161474` = visa $292.05 + givex $10.44 = $302.49.
 
 1. **Pulse names win** (they carry digital-wallet detail): `coalesce(digital_payment_medium_name, network, tenders.name)` per payment, from settled pulse payments only.
 2. Else **Brink tender names**, normalized: `american express` → `amex`; any `TenderType = 'Cash'` quick-button (`exact $ amount`, `next $ amount`) → `cash`; `house account` → `house_account` (pulse spelling).
-3. Else `'discount'` when `total_discount_amount > 0` and `net_sales < 1` (fully-discounted orders). **Corrected 2026-08-21** — the earlier wording here (`total_discount_amount + total_promotions_amount > 0`) named a column that does not exist on `sales_ops.order_customer`; the deployed view has it commented out, and the repo script has been synced to the deployed text.
+3. Else `'discount'` when `total_discount_amount <> 0` and `net_sales < 1` (fully-discounted orders; the deployed test is `ifnull(b.total_discount_amount, 0) <> 0 and ifnull(b.net_sales, 0) < 1`, see the resolved box below). **Corrected 2026-08-21**, the earlier wording here (`total_discount_amount + total_promotions_amount > 0`) named a column that does not exist on `sales_ops.order_customer`; the deployed view has it commented out, and the repo script has been synced to the deployed text.
 4. Else `'no_payment'`.
 
 Typical week (2026-07-29 → 2026-08-04): visa ~47%, doordash ~11%, mastercard ~10%,
 apple pay ~7.5%, cash ~5.4%, amex ~5.3%, ubereats ~3.2%, discount ~1.9%, discover ~1.8%,
 google pay, grubhub, postmates, gift card, givex, house_account, no_payment, unknown, and
-a long tail of comma-joined split tenders (~0.3% of orders).
+a long tail of comma-joined split tenders (~0.3% of orders). Rare tail also seen as
+`primary_tender` in 2026-11-27 to 12-03: `buckid` 36, `online adjustment` 9,
+`online payment` 8, `in_store_payment` 6, `pay_in_store` 5, `pulse house account` 5
+(separate from `house_account`, 620), `catering invoice payment` 4, `ue payment` 2,
+`dd payment` 2.
 
 > ### 🚨 The `'discount'` branch is dead code as of 2026-08-17 — every fully-discounted order now reads `'no_payment'`
 >
@@ -169,16 +173,19 @@ select
 from `marketing-data-442316`.claude.order_customer oc
 	left join `marketing-data-442316`.claude.order_payment_tender opt
 	on opt.brink_order_id = oc.brink_order_id
+	and opt.business_date = oc.business_date
 where 1=1
 and oc.business_date between @start and @end
-and opt.business_date between @start and @end
-and oc.store_id <> 1111
 group by 1
 order by 2 desc
 ```
 
-Every `order_customer` row has exactly one row here and `payment_tender` is never NULL,
-so inner vs left join gives the same result — left is the house convention.
+On every loaded day (through yesterday) each `order_customer` row has exactly one row here
+and `payment_tender` is never NULL (re-verified 2026-11-26 to 12-03). The current business
+date has no rows until the next morning's build, so end tender ranges at yesterday; with
+the left join above, today's orders form a NULL tender group. The partition predicate sits
+in the join, not the `where`, so the left join stays a left join. No store predicate is
+needed: both views already drop stores 1111 and 999.
 
 ## Gotchas
 
@@ -187,13 +194,14 @@ so inner vs left join gives the same result — left is the house convention.
 - **Access:** since 2026-10-05 the view reads only `sales_ops.order_payment_tender`, and
   `claude` is authorized on `sales_ops`, so standard users need no grant on `pulse` /
   `brink` (the 2026-08-05 access problem is gone with the old view body).
-- **The latest loaded business_date shows `'stripe'` as a placeholder tender.** Online
-  card orders land in `pulse.order_payments` (tender name `Stripe`) before
-  `pulse.stripe_order_payments` records the succeeded charge with its network detail, so
-  the freshest day reads `stripe` instead of `visa` / `apple pay` / etc. Verified
-  2026-08-05: 2,661 of 26,044 orders (10.2%) on the latest loaded date, **zero on all six
-  earlier dates** — it self-heals once the stripe table catches up. For tender-mix
-  reporting, exclude the latest loaded `business_date` or annotate it.
+- **The `'stripe'` placeholder tender no longer appears (resolved by the 2026-10-05 table
+  build).** On the old live view the freshest day read `stripe` instead of `visa` /
+  `apple pay` because online card orders land in `pulse.order_payments` before
+  `pulse.stripe_order_payments` records the network detail (2026-08-05: 10.2% of the
+  latest loaded date). The daily table build runs after stripe detail lands: 0 `stripe`
+  rows on 2026-11-27 to 12-03, including the latest loaded day. The latest loaded day is
+  yesterday; today is absent. If `stripe` ever shows as a tender, the stripe feed was late
+  at build time: annotate that day.
 - **The view is one row per order, so you cannot find split tenders by counting rows.**
   `group by brink_order_id having count(*) > 1` returns nothing by construction (the tender
   CTEs `string_agg` down to one row per order before the join) and reads as "we have no
@@ -214,10 +222,12 @@ so inner vs left join gives the same result — left is the house convention.
 - **`total_payment_amount` is gross tendered, not sales.** It includes tips and is made
   change against; gift-card loads and tax ride along. `order_customer.net_sales` remains
   the only sales figure to quote.
-- **~130 orders/month are pulse-only**: a real `payment_tender` value with a NULL
-  `total_payment_amount`.
-- **23 of 128,829 orders (0.018%) mismatch `oc.total_payment_amount`** (net −$190 over 7
-  days). Unexplained; immaterial. Open item on the Claude Data board.
+- **`total_payment_amount` is NULL on about 3% of orders** (no Brink payment row; mostly
+  `discount` / `no_payment`). A real tender with a NULL total (pulse-only) runs 4 to 10
+  orders a day (2026-11-27 to 12-03).
+- **20 of 174,257 orders mismatch `oc.total_payment_amount`** over 2026-11-27 to 12-03
+  (12 differ on both sides, net -$788.70; 8 are NULL here with a non-zero value there,
+  -$54.70). Unexplained; immaterial. Open item on the Claude Data board.
 - **`unknown`** = settled payments whose tender name is unresolvable (~500/week, amounts
   near $0).
 - **Filter `business_date`; it prunes now.** The table is partitioned on it (about 2.4 GB,

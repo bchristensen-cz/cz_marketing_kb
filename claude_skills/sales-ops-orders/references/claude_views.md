@@ -11,7 +11,7 @@
 >
 > | Added | Where it comes from | Why it matters |
 > |---|---|---|
-> | `mapped_cust_id`, `mapped_email`, `mapped_email_domain`, `customer_type`, `customer_order_count`, `days_since_prev_order` | join to `sales_ops.order_sequence` | **Resolved identity.** `sm_external_user_id` on the raw table is only what that one order happened to carry |
+> | `mapped_cust_id`, `mapped_email_hash`, `mapped_email_domain`, `customer_type`, `customer_order_count`, `days_since_prev_order` (raw `mapped_email` is on `claude_pii.order_customer` only since 2026-10-27) | join to `sales_ops.order_sequence` | **Resolved identity.** `sm_external_user_id` on the raw table is only what that one order happened to carry |
 > | `lifetime_*`, `first_order_*`, `last_order_*`, `days_since_last_order`, `customer_tenure_days` | join to `sales_ops.customer_attribute` on `mapped_cust_id` | Full-history customer metrics, *not* truncated by the view's date filter |
 > | `account_type` | join to `claude.loyalty_user` on `mapped_cust_id` | Loyalty program membership |
 > | `store_id not in (1111, 999)` pre-applied | view body | The mandatory filter cannot be forgotten |
@@ -30,7 +30,7 @@
 | Anyone answering a business question (**all users — including accounts whose IAM happens to reach further**) | `claude.order_customer`, `claude.order_lines`, `claude.loyalty_*` | Views over `sales_ops` / `sessionM`. Read the differences below |
 | The steward, building or validating marts (**that work only**) | `sales_ops.*` as documented throughout this skill | Full history, unmodified columns |
 
-**Being able to read `sales_ops` is not a routing signal.** This section used to say "probe `sales_ops`; if it succeeds, use it." That broke on 2026-08-04, when a non-steward account with broader-than-standard IAM ran business queries against `sales_ops.order_customer` — the probe succeeded, so the old rule routed them to the tables. A successful `select` proves permission, not correctness: the two sides legitimately disagree (the `revenue_category` override, the 2023-01-01 history floor), so routing by access breaks the same-question-same-answer guarantee this KB exists for.
+**Being able to read `sales_ops` is not a routing signal.** This section used to say "probe `sales_ops`; if it succeeds, use it." That broke on 2026-08-04, when a non-steward account with broader-than-standard IAM ran business queries against `sales_ops.order_customer`, the probe succeeded, so the old rule routed them to the tables. A successful `select` proves permission, not correctness: the two sides legitimately disagree (the 2023-01-01 history floor, the test stores, the joined identity columns), so routing by access breaks the same-question-same-answer guarantee this KB exists for.
 
 If `sales_ops` returns `Access Denied`, that's the wall working as designed — not a broken setup. If the `claude` views can't answer the question (pre-2023 history, a column they don't expose), say so and log it as a KB finding on the Claude Data Asana board — don't fall through to `sales_ops` or the raw datasets.
 
@@ -40,13 +40,9 @@ Three differences, each of which will make a `claude` answer disagree with a `sa
 
 1. **History is a rolling 3 years, and truncation is silent.** Both order views filter `business_date >= date_trunc(date_sub(current_date, interval 3 year), year)` — **2023-01-01** as of 2026-07-29. A question about 2022 returns **zero rows, not an error**, which presents as "no sales." Before reporting an empty or surprisingly small result, confirm the requested range sits inside the window, and state the floor when the question reaches near it.
 
-2. **`revenue_category` is overridden in `claude`.** The view applies:
-   ```sql
-   case when oc.is_catering = true then 'Catering' else oc.revenue_category end as revenue_category
-   ```
-   **As of 2026-08-17 this override changes nothing** — the base build stamps `'Catering'` on pulse-flagged and store-50 orders itself, so `revenue_category = 'Catering'` and `is_catering = true` are equivalent in **both** datasets and a channel breakdown now agrees across layers. The line stays in the view as a guard. Before 2026-08-17 they differed: `is_catering` was a `sales_ops` superset (48 extra June 2026 orders flagged catering on In-Store/Digital destinations), so `claude` assigned those to Catering and `sales_ops` left them in In-Store/Digital. **Neither was wrong — different definitions.** A cross-layer channel-mix discrepancy dated before 2026-08-17 is probably this.
+2. **`revenue_category` is a passthrough on `claude.order_customer`** (no override in the view since the 2026-08-20 redeploy; `claude.order_line_discount_detail` still carries one, a no-op). The base build stamps `'Catering'` on pulse-flagged and store-50 orders itself, so `revenue_category = 'Catering'` and `is_catering = true` select the same orders in **both** datasets and a channel breakdown agrees across layers (re-verified 2026-12-04: 0 disagreements in 174,257 orders, 2026-11-27 to 12-03). There is no guard in the view; if the base definitions diverge, the view will too. Before 2026-08-17 they differed: `is_catering` was a `sales_ops` superset (48 extra June 2026 orders flagged catering on In-Store/Digital destinations), so `claude` assigned those to Catering and `sales_ops` left them in In-Store/Digital. **Neither was wrong, different definitions.** A cross-layer channel-mix discrepancy dated before 2026-08-17 is probably this.
 
-3. **`claude.order_lines` is now a plain passthrough.** It used to rename the partition column and left-join `store_info`; the 2026-07-30 full-history rebuild moved both upstream, so the view is `select *` over `sales_ops.order_lines` with the 3-year history filter. SQL written against either side is now identical apart from that floor.
+3. **`claude.order_lines` is `select *` over `sales_ops.order_lines` with two filters:** the 3-year history floor and `store_id not in (1111,999)` (deployed text checked 2026-12-04). Same 27 columns as the base table. It used to rename the partition column and left-join `store_info`; the 2026-07-30 full-history rebuild moved both upstream.
 
 4. **The market dimension is `store_state` on every table** — `sales_ops.order_customer`, `sales_ops.order_lines`, `claude.order_customer`, `claude.order_lines` and `store_info` all agree (settled 2026-07-30). Full state name (`Utah`, not `UT`). No join needed for a market breakdown on either side.
 

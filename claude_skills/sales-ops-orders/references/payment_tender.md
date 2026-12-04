@@ -20,10 +20,9 @@ opt.payment_tender
 from `marketing-data-442316`.claude.order_customer oc
 	left join `marketing-data-442316`.claude.order_payment_tender opt
 	on opt.brink_order_id = oc.brink_order_id
+	and opt.business_date = oc.business_date
 where 1=1
 and oc.business_date between @start and @end
-and opt.business_date between @start and @end
-and oc.store_id <> 1111
 group by 1
 order by 2 desc
 ```
@@ -32,10 +31,12 @@ Before using it, scan the gotchas in
 [`data_dictionaries/claude.order_payment_tender.md`](../../../data_dictionaries/claude.order_payment_tender.md)
 — the four that produce wrong answers fastest:
 
-1. **The latest loaded `business_date` shows `'stripe'` as a placeholder** for online card
-   orders until `pulse.stripe_order_payments` catches up (10.2% of the freshest day,
-   verified 2026-08-05; zero on all earlier days). Exclude or annotate the latest day in
-   any tender-mix report.
+1. **End tender ranges at yesterday.** The table is built once a day for days through
+   yesterday, so today's orders have no tender row and form a NULL group in the left join
+   above. On every loaded day each order has exactly one row. The old `'stripe'` placeholder
+   (10.2% of the freshest day on the pre-2026-10-05 live view) no longer appears: 0 `stripe`
+   rows on 2026-11-27 to 12-03, latest loaded day included. If `stripe` ever shows as a
+   tender, the stripe feed was late at build time: annotate that day.
 2. **A tender breakdown is not a channel breakdown** — `doordash` here is how an order
    *paid*, not the `Third_Party` channel; that axis is `revenue_category`.
 3. **`total_payment_amount` is gross tendered (includes tips), not sales** — quote
@@ -50,5 +51,5 @@ Before using it, scan the gotchas in
 tender's share of an order. Amounts are money tendered (tax and fees included), not sales.
 Never say per-tender amounts are unavailable.
 
-The view is now a wrapper over the daily table `sales_ops.order_payment_tender` (07:00 MT),
-so the current day isn't in it until tomorrow morning.
+The view is now a wrapper over the daily table `sales_ops.order_payment_tender` (built
+14:00 UTC = 07:00 MST / 08:00 MDT), so the current day isn't in it until tomorrow morning.

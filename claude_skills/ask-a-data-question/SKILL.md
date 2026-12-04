@@ -190,15 +190,16 @@ How-do-people-pay questions are answerable since 2026-08-05: join
 `claude.order_payment_tender` to `claude.order_customer` on `brink_order_id` and group by
 `payment_tender` (lowercase: `visa`, `mastercard`, `amex`, `discover`, `apple pay`,
 `google pay`, `cash`, `gift card`, `givex`, `doordash`, `ubereats`, `grubhub`,
-`postmates`, `house_account`, `discount`, `no_payment`, plus comma-joined split tenders).
+`postmates`, `house_account`, `discount`, `no_payment`, `unknown` (tender name unresolvable), a rare tail such as `buckid` and
+`pulse house account`, plus comma-joined split tenders).
 
 Three scope points to resolve or state, beyond the standard forks:
 
 - **Tender ≠ channel.** `doordash` as a tender is how a third-party order *pays*; if the
   user actually wants a channel split, the axis is `revenue_category`.
-- **Exclude or annotate the latest loaded `business_date`** — it shows `'stripe'` as a
-  placeholder network for ~10% of orders until the stripe detail loads (self-heals next
-  day).
+- **End the range at yesterday.** The tender table loads once a day through yesterday, so
+  today's orders have no tender row. The old `'stripe'` placeholder is gone (0 rows
+  2026-11-27 to 12-03).
 - **Amounts from this view are gross tendered (tips included), not sales.** If the user
   wants dollars by payment method, sum `oc.net_sales` grouped by `payment_tender`, and
   say so.

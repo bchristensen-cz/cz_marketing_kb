@@ -18,8 +18,20 @@
   `customTime`, 40+ days checked), so step 1 must never start before ~09:40 UTC. Steps 2 and 3
   are on Denver time and shift an hour against step 1 at each DST change — still safe (in MST the
   transfer lands 02:45–02:50), but the gap between 1 and 2 grows to ~65 min rather than 5.
+  **The downstream configs are not safe at DST:** `sales_ops.cust_map` (10:15 UTC), `claude.loyalty_user`
+  (10:30 UTC) and `customer_attribute` (11:20 UTC) are UTC-pinned and fire an hour earlier in Mountain
+  time from the first Sunday of November to the second Sunday of March, while the merge and the order
+  marts stay on Denver time.
 
-  **Downstream chain (all verified firing in this order on 2026-09-09):** SessionM merge 04:07 →
+  **Order observed 2026-12-03/04 (standard time, MT):** `cust_map` 03:15 → `claude.loyalty_user` 03:30 →
+  SessionM load 03:56 → SessionM merge 04:07 → `customer_attribute` 04:20 → order marts full rebuild
+  05:02–05:09. The intended order is merge → `loyalty_user` → order marts → `customer_attribute`;
+  `customer_attribute` has been out of order since 2026-11-01 and `loyalty_user` since 2026-11-04 (the SessionM merge ran at 03:07 MT on 11-01 to 11-03, then moved back to 04:07 MT). `loyalty_user` reads the
+  previous morning's SessionM extract, and `customer_attribute` is missing almost all of its asof day
+  (2026-12-04: 96 customers with `last_order_date` = 2026-12-03 against 10,550 in the mart). Fix: move the
+  two configs an hour later in UTC or pin them to America/Denver (the DTS trap below applies).
+
+  **Downstream chain as designed (verified firing in this order on 2026-09-09, daylight time):** SessionM merge 04:07 →
   `claude.loyalty_user` **04:30** → `order_customer` + `order_sequence` **full-history rebuild
   05:02–05:08** (`when run_hour = 5 then '2018-08-07'`, deployed 2026-09-08 in the combined
   `sql/sales_ops.order_marts.sql` config `6b28c7a5…`) → `customer_attribute` **05:20**
@@ -99,14 +111,11 @@ both invisible until a redeploy was attempted from the repo copy.
 - **`pulse_orders` scoping is safe.** `po.business_date >= start_date` cannot orphan an in-window
   Brink order: verified across June 2026, of the 55 orders where pulse and Brink business dates
   disagree, pulse is always the **later** date (lag −1 to −42 days), never earlier.
-- **Dead branches in the store-50 destination CASE (2026-08-17, cosmetic).** Both the
-  `destination_id` and `destination` CASE expressions open with `when bo.FKStoreId = 50`, then
-  repeat the same predicate in two further branches (`642414069` / `'Catering Online Delivery'`,
-  `642414070` / `'Catering Online Takeout'`). The first branch always wins, so the other two are
-  unreachable — confirmed in the data: all 808 store-50 orders in the trailing 30 days carry
-  `999999999` / `'Middleton Mobile Catering'` and none carry the catering-online ids. **Store 50 has
-  no delivery/takeout split.** Left in the repo because the repo mirrors the console; flagged to the
-  steward 2026-08-17.
+- **Store-50 destination CASE (current, checked 2026-12-04).** `total_fees_amount > 0` →
+  `642414069` / `'Catering Online Delivery'`, else `642414070` / `'Catering Online Takeout'`. The
+  `999999999` / `'Middleton Mobile Catering'` branch of 2026-08-17 is commented out in the deployed
+  script and no 2026 row carries it. All 3,842 store-50 orders in 2026 read Takeout (last order
+  2026-08-24), so the fee split, which is the proxy criticised in the next bullet, has never fired.
 - **The fee proxy would not have worked anyway.** An earlier revision of this build split catering
   destinations into Delivery vs Takeout on `total_fees_amount > 0`. `total_fees_amount` counts any
   item whose name matches `\bfee\b`, and the live set is `CZ Fee`, `Service Fee`, `Delivery Fee`,

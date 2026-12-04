@@ -21,7 +21,8 @@ The `claude` dataset is authorized on `sales_ops` at the dataset level
 
 Identical to the [`sales_ops.items` dictionary](sales_ops.items.md): the view is `select *`
 with nothing dropped, renamed or filtered. 3,249 rows = 3,249 in the parent (verified
-2026-10-26; the parent was 3,242 when documented on 2026-09-14 and grows as Brink adds ids).
+2026-10-26; the parent was 3,242 when documented on 2026-09-14, 3,260 on 2026-12-04, and grows
+as Brink adds ids). The parent rebuilds daily at 13:30 UTC (06:30 MST / 07:30 MDT).
 No partition column; full scans are fine. Filter the partition on the table you join it to.
 
 ## Three things to know

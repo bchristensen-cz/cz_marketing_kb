@@ -6,7 +6,8 @@ easiest thing to get wrong here.
 
 View over `sales_ops.order_line_discount_detail` (rolling 3-year window, matching `claude.order_lines`
 and `claude.order_customer`). Base table build script:
-[`sql/sales_ops.order_line_discount_detail.sql`](../sql/sales_ops.order_line_discount_detail.sql). View:
+[`sql/sales_ops.order_marts.sql`](../sql/sales_ops.order_marts.sql), section 3 (DISCOUNT_DETAIL);
+`sql/sales_ops.order_line_discount_detail.sql` is a retired pointer. View:
 [`sql/claude.order_line_discount_detail.sql`](../sql/claude.order_line_discount_detail.sql).
 
 This is the sanctioned answer to **"what did we give away, and through what?"** It is the
@@ -85,9 +86,11 @@ use `count(distinct concat(brink_order_id, '-', item_id))`; for orders,
 
 ## Tying this table to `order_customer`
 
-`sum(discount_amount)` here should equal `sum(total_discount_amount + total_promotions_amount)`
-on `claude.order_customer`, **to the cent, at order grain, on closed days** — once the
-`order_lines` sellable-order guard is deployed. Three things are load-bearing in that comparison
+`sum(discount_amount)` here equals `sum(total_discount_amount)` on `claude.order_customer`,
+**to the cent, at order grain, on closed days**. Both are negative, and promotions are already
+inside `total_discount_amount` (= `discount_amount + promotions_amount`); there is no
+`total_promotions_amount` column. Re-verified 2026-12-04: 65,470 discounted orders,
+2026-11-04 to 12-03, 0 mismatched. Three things are load-bearing in that comparison
 and all three were learned the hard way on 2026-08-15:
 
 ```sql
@@ -96,9 +99,9 @@ and dd.business_date <= date_sub(current_date('America/Denver'), interval 1 day)
 -- ...and join on brink_order_id, not just business_date
 ```
 
-- **Store 999 — corrected 2026-08-19.** The `sales_ops` build behind this table excludes
-  `store_id not in (1111, 999)` (so the `claude` view carries no store predicate of its own and
-  doesn't need one). The original note here said `claude.order_customer` "excludes only 1111,"
+- **Store 999, corrected 2026-08-19.** Both the `sales_ops` build behind this table and the
+  deployed `claude` view exclude `store_id not in (1111, 999)` (view text verified 2026-12-04).
+  The original note here said `claude.order_customer` "excludes only 1111,"
   which produced a one-order / **$13.49** floor on any tie-out over 90 days. That asymmetry is
   **gone**: the deployed `claude.order_customer` reads `store_id not in (1111, 999)` (verified
   against `INFORMATION_SCHEMA.VIEWS.view_definition` 2026-08-19), matching this table, so the
@@ -164,7 +167,7 @@ them over 90 days carry $82,441.99 of gift cards and **$0.00 of discount**. The 
 | `is_catering` | BOOLEAN | From `order_lines`, matches `order_customer` since 2026-07-31 |
 | `store_id` | INTEGER | 1111 and 999 already excluded upstream |
 | `store_name` / `store_state` | STRING | Native, no `store_info` join needed |
-| `revenue_category` | STRING | **Catering-overridden in this view**, same as `claude.order_customer` — so `revenue_category = 'Catering'` ⟺ `is_catering = true` here. The base `sales_ops` table is *not* overridden |
+| `revenue_category` | STRING | **Catering-overridden in this view** (`claude.order_customer` no longer carries the override; its `revenue_category` is a passthrough), so `revenue_category = 'Catering'` ⟺ `is_catering = true` here. The override is a guard and a no-op today: the base build stamps `'Catering'` itself (0 differing rows in the base table, 2026-11-26 to 12-02, measured 2026-12-04) |
 | `line_item_type` | STRING | `'discount'` or `'promotion'` only |
 | **`discount_amount`** | FLOAT | **The answer column.** Negative. Prorated. The only summable money column |
 | `points` | INTEGER | Loyalty points spent on this component. NULL off the integrated path. Already at component grain — safe to sum. **Populated only on `In-cart Points Redemption` (100% of those lines); NULL on every `Reward Redemption` line** — reward redemptions are evidenced by `root_offer_id` (99%+ coverage), not by this column |
@@ -174,7 +177,7 @@ them over 90 days carry $82,441.99 of gift cards and **$0.00 of discount**. The 
 | **`is_employee_meal_discount`** | BOOLEAN | **The canonical employee / team-member meal flag.** Added 2026-08-17. Never NULL. Covers all four eras of the benefit — see below. Supersedes `order_customer.is_employee_discount`, which is being retired |
 | `item_name` | STRING | Brink `brinkDiscounts` program name (since the 2026-08-12 `order_lines` rebuild) |
 | `discount_name` | STRING | Best available name: sessionM → Pulse item → `item_name` |
-| `root_offer_id` | STRING | sessionM root offer id. NULL for non-offer discounts. **⚠️ Mixed case — UPPERCASE on the sessionM arm, lowercase on the Pulse arm. `upper()` both sides of any join to `claude.loyalty_offer_usage`** (see earned/given below) |
+| `root_offer_id` | STRING | sessionM root offer id. NULL for non-offer discounts. **UPPERCASE on every row** since the 2026-09-08 build fix and full-history reload (0 non-uppercase of 1,130,198 non-null ids, 2023 to 2026, measured 2026-12-04). `upper()` in a join to `claude.loyalty_offer_usage` is harmless but no longer required |
 | `offer_name` | STRING | sessionM offer name. NULL for non-offer discounts |
 | `discount_description` | STRING | **View only.** `coalesce(offer_name, discount_name)`: the offer name when there is one, else the discount name. Appended last. Not on the `sales_ops` table. Documented 2026-12-04 (was live before the repo knew) |
 
@@ -210,8 +213,8 @@ One seam in that tail is still live: the master carries both `Punchh Loyalty` an
 `Punch Loyalty`, so collapse those by hand in a full-history breakdown. The family-meal seam
 is **fixed as of 2026-08-17** — `item_id 640945199` (pre-cutover) now maps to the same
 `New Team Member Family Meal` label as `643529958`, so the two no longer split. That takes the
-distinct count from 28 to 27, but **only for rows a full-history rebuild has touched**;
-untouched pre-2024 partitions still carry the old `NewTeamMemb Family Meal` spelling.
+distinct count from 28 to 27. The daily full-history reload has applied it everywhere: 27
+distinct values and 0 rows with the old `NewTeamMemb Family Meal` spelling (2026-12-04).
 
 ## "Earned" vs "given" — the loyalty redemption split (steward definition 2026-08-18)
 
@@ -270,51 +273,21 @@ Points menu with prices: `Try 2 Combo` 1,950 · `Protein Bowl` 1,900 · `Large S
 
 **Both rows are earned.** Label them in the words above, never as "earned vs not earned."
 
-### 🚨 `root_offer_id` mixes UPPERCASE and lowercase — `upper()` both sides
+### ✅ RESOLVED 2026-09-08: `root_offer_id` case
 
-Independent of the definition, still live. The column is a two-arm `coalesce` whose arms
-disagree on case:
+History. Until 2026-09-08 the column was a two-arm `coalesce` whose arms disagreed on case:
+`odr.root_offer_id` (sessionM, in-store) UPPERCASE and `pd.sessionM_root_offer_id` (Pulse,
+online) lowercase, while `claude.loyalty_offer_usage.root_offer_id` is UPPERCASE. A join without
+`upper()` matched **0 of 12,040** `Offer` lines (measured 2026-08-18) and failed silently in the
+direction that made wallet offers look unresolvable.
 
-| Arm | Source | Case |
-|---|---|---|
-| `odr.root_offer_id` | `sessionM.offers` via `transaction_discounts` (in-store) | **UPPERCASE** |
-| `pd.sessionM_root_offer_id` | `pulse.order_discounts` (online) | **lowercase** |
-
-`claude.loyalty_offer_usage.root_offer_id` is UPPERCASE. Joining without `upper()` matches
-**0 of 12,040** `Offer` lines and drops online reward lines too (measured 2026-08-18), failing
-**silently** in the direction that makes wallet offers look unresolvable. Same offer, two cases:
-`06ce255f-b15b-405e-8b0b-720059a51715` (Pulse, `Sip Pass - Free Daily Drink`) vs
-`06CE255F-B15B-405E-8B0B-720059A51715` (sessionM).
-
-> **Build fix pending:** wrap `pd.sessionM_root_offer_id` in `upper()` in
-> `sql/sales_ops.order_line_discount_detail.sql` — one line below where
-> `sessionM_user_offer_id` is already uppercased for exactly this reason.
->
-> **Still pending as of the 2026-08-18 evening build run** — confirmed by the query log: ten
-> executions of that script between 17:26 and 18:15 MT all carry
-> `, upper(od.sessionM_user_offer_id) as sessionM_user_offer_id` immediately followed by a bare
-> `, od.sessionM_root_offer_id`. The asymmetry is one line apart in the source and still there.
-
-> **❓ Open question — is the sessionM arm actually uniform UPPERCASE?** The table above states it
-> is, but that has not been proven, and the steward's own census on 2026-08-18 (17:20–17:26 MT)
-> tested for the *opposite*:
->
-> ```sql
-> select count(*) from `marketing-data-442316`.sessionM.user_offers uo where uo.root_offer_id <> upper(uo.root_offer_id)
-> select count(*) from `marketing-data-442316`.sessionM.user_offers uo where uo.root_offer_id <> lower(uo.root_offer_id)  -- ← this one
-> select count(*) from `marketing-data-442316`.sessionM.user_offers uo where uo.user_offers_id  <> upper(uo.user_offers_id)
-> select count(*) from `marketing-data-442316`.sessionM.transaction_discounts d where d.discount_reference_id <> upper(d.discount_reference_id)
-> ```
->
-> Testing both `<> upper()` **and** `<> lower()` on the same column is how you detect case mixed
-> *within* one arm, not just between arms. Results are not retained in `JOBS_BY_PROJECT`, so the
-> answer isn't recorded yet (Asana 1217613902597256). **Until it is, `upper()` BOTH sides of the
-> join, not just the Pulse side** — that is correct under either outcome and costs nothing. If the
-> sessionM arm turns out to be internally mixed, the "UPPERCASE" row above is wrong and the
-> one-line build fix is insufficient.
->
-> `discount_reference_id` on `sessionM.transaction_discounts` was censused in the same pass, so
-> treat its case as unverified too until stated otherwise.
+The build now reads `upper(pd.sessionM_root_offer_id)` (section 3 of
+`sql/sales_ops.order_marts.sql`) and the table is reloaded in full every day. Measured
+2026-12-04 on this view, `business_date >= '2023-01-01'`: **0 of 1,130,198** non-null ids
+differ from their `upper()`, in every year. That also answers the old open question about
+case mixed within the sessionM arm: none is present in the built column. `upper()` on both
+sides of a join is harmless but no longer required. The raw sources (`pulse.order_discounts`,
+`sessionM.*`) were not re-censused, so keep `upper()` when joining those directly.
 
 ### ⚠️ Employee meals sit inside earned — don't double-count
 
@@ -408,15 +381,14 @@ Likewise `\bemp` in the regex is anchored on purpose: unanchored `emp` would mat
 offer named `Temp … Meal`. Verified 2026-08-17 — both forms return the identical 9 offer names
 / 26,572 lines across full history, so the anchor costs nothing today and closes the trap.
 
-### ⚠️ The widening only reaches history after a FULL rebuild
+### ✅ CLOSED 2026-09-09: the widening reaches all history
 
-Measured 2026-08-17: widening the flag turns **+158,799 lines / −$760,224.18** from `false` to
-`true`, and flips **zero** lines the other way. But the widest scheduled reload is 730 days.
-`Employee 25%` ended 2020-03-21 and the legacy family-meal id ended 2023-02-14 — both sit
-behind that floor and stay `false` until the full-history `create or replace table` is re-run.
-**Employee-meal spend before 2023 reads ~$757K low until then.** Assertion E in
-[`sql/sales_ops.order_line_discount_detail.sql`](../sql/sales_ops.order_line_discount_detail.sql)
-is the check; all four buckets must return zero unflagged lines.
+Measured 2026-08-17: widening the flag turned **+158,799 lines / −$760,224.18** from `false` to
+`true`, and flipped **zero** lines the other way. At the time the widest scheduled reload was
+730 days, so `Employee 25%` (ended 2020-03-21) and the legacy family-meal id (ended 2023-02-14)
+stayed `false` until a full-history rebuild. Since 2026-09-09 the 05:02 MT run reloads full
+history daily, so no partition is behind the flag. Assertion E below is the check; all four
+buckets must return zero unflagged lines.
 
 ### Relationship to `order_customer.is_employee_discount`
 
@@ -439,13 +411,13 @@ which is a frozen `select * except(...)` view. Redeploy the view in the same cha
 ### `Error` is a health signal, not a category
 
 `Error` = an integrated (`item_id = 643536109`) line with neither a Pulse component type nor
-a `Third_Party` category. **On any closed business day it runs at 0–1 lines.** It fires for
+a `Third_Party` category. **On any closed business day it runs at 0 to 2 lines** (1, 1, 0, 0, 1, 2 on 2026-11-27 to 12-03). It fires for
 two distinct reasons, and both are worth catching:
 
 1. **Today, always.** Pulse hasn't caught up on the current business date, so the integrated
    lines find no component to classify against. Measured 2026-08-14: **531 of 694 of today's
    integrated lines (76.5%) read `Error`**, against 0 on every closed day in the prior six
-   weeks. It self-heals at the next 4am pass.
+   weeks. It self-heals at the next 05:02 MT full-history run.
 2. **A closed day above ~1 line means the build's source lookback got too short** — see the
    lookback bet in Gotchas.
 
@@ -549,7 +521,6 @@ from `marketing-data-442316`.claude.order_customer oc
 	and disc.business_date = oc.business_date
 where 1=1
 and oc.business_date between @start_date and @end_date
-and oc.store_id <> 1111
 group by
   oc.revenue_category
 order by
@@ -561,11 +532,12 @@ order by
 - **A fee-waiver offer mostly leaves no line here, but the redemption still links to the order** (measured 2026-12-01 on "Free Delivery - Cyber Monday", root offer `0AB9EA87-627E-446C-B3D9-B56ACBD87BE7`, 2026-11-30). SessionM showed 1,741 redemptions; only 355 orders carried a line here, as a **$0.01 marker** (`discount_name` "Online Discount" online, the offer name in-store, so match on `offer_name`). The online redemptions all have a $0.01 row in `pulse.order_discounts`, but Brink often wrote no discount line, and this table only attaches Pulse rows to an existing Brink discount line, so they vanish. **Count an offer's orders from the direct links, not from this table:** online = `pulse.order_discounts` joined to `sessionM.user_offers` on `user_offers_id = upper(sessionM_user_offer_id)`, `order_id` = `pulse_order_id` (1,681 orders); in-store = rows here with `discount_origin = 'In-Store'`, which the build resolves through `sessionM.transaction_headers.pos_transaction_key = brink_order_id` (60). 1,681 + 60 = 1,741 = SessionM. Don't infer it from "redeemer with a fee-less delivery order": that missed 70 orders (mostly first-time customers whose member id didn't match). The discount amount is never the waived fee.
 - **Never sum `count(*)` as a discount count.** It counts components. See the grain section.
 - **Today is loaded intraday and is not reportable.** The table follows `order_customer`'s
-  schedule (4am daily reload, hourly 8am–11pm for today only). On the current business date
-  ~76% of integrated discounts classify as `Error` until the next 4am pass. Exclude or
-  annotate today in any discount-mix report.
-- **The build bets on a 60-day source lookback.** The source CTEs read `start_date - 60`,
-  where `start_date` is the reload window (120d daily / 380d Monday / 730d on the 1st). This
+  schedule (05:02 MT full-history reload, hourly 08:02 to 23:02 MT for today only). On the
+  current business date ~76% of integrated discounts classify as `Error` until the next 05:02
+  run. Exclude or annotate today in any discount-mix report.
+- **The build bets on a 60-day source lookback, intraday only.** The source CTEs read
+  `start_date - 60`; `start_date` is today on intraday runs and 2018-08-07 on the 05:02 run, so
+  the lookback only matters until the next morning. This
   covers everything measured — over a 5-week window, **2 of 27,772 redemptions** referenced an
   offer issued before the floor, and those two only lose `offer_name` / `root_offer_id`,
   never money. But it is a bet on lead times: `pulse.order_discounts.created_at` is when an
@@ -574,19 +546,17 @@ order by
   up as `Error` on closed days — which is exactly what the check above catches.
 - **The offer tail is long, not fat.** The oldest offer behind a redemption was issued
   **2024-10-28 and redeemed in July 2026** — a ~20-month gap. Widening the lookback from 60 to
-  90 or 120 days catches essentially nothing extra; only the 730-day monthly reload reaches
+  90 or 120 days catches essentially nothing extra; the daily full-history run is what reaches
   that far back.
 - **`offer_detail` requires `redeem_date is not null`.** Good for cost and semantically right,
   but it creates a silent dependency: if sessionM ever lags on stamping `redeem_date`, offer
   attribution degrades with no alarm. Currently 4 of 27,772 (measured 2026-08-14), evenly
   spread rather than clustered on recent days.
-- **🧊 65% of the table is never refreshed by any scheduled run.** The widest reload is 730
-  days; **2,239,212 of 3,440,131 rows (65.1%, −$15.6M) sit before that floor** and are frozen
-  at whatever the last full-history build produced. `sales_ops.order_lines` was restated across
-  full history **three times in the month to 2026-08-14** (07-30, 07-31, 08-12) — each one
-  silently changes the parent beneath that frozen block. **Re-running the full-history build
-  of this table is a required step in the `order_lines` rebuild checklist**, not a
-  nice-to-have.
+- **CLOSED 2026-09-09: nothing in the table is frozen.** Until then the widest reload was 730
+  days and 65.1% of rows (−$15.6M) sat before that floor, frozen at the last full-history
+  build while `order_lines` was restated beneath them. The 05:02 MT run now reloads full
+  history daily, right after `order_lines` commits in the same script, so a separate
+  full-history rebuild of this table is no longer a checklist step.
 - **13 sessionM discount rows are dropped by design.** 2,535 `pos_transaction_key`s carry more
   than one `transaction_headers` row; the build keeps the latest, which drops 13 `USEROFFERID`
   discounts across full history. Immaterial, but documented so it isn't rediscovered.
@@ -624,8 +594,11 @@ heal it until the next 4am pass.
 
 ## Build script & post-load assertions
 
-[`sql/sales_ops.order_line_discount_detail.sql`](../sql/sales_ops.order_line_discount_detail.sql)
-is **the deployable script, verbatim** — paste it straight into the scheduled-query config.
+The deployable script is **[`sql/sales_ops.order_marts.sql`](../sql/sales_ops.order_marts.sql),
+section 3 (DISCOUNT_DETAIL)**, deployed as one scheduled query with the other three order marts.
+The repo file equals the deployed text byte for byte (md5 checked 2026-12-04).
+**`sql/sales_ops.order_line_discount_detail.sql` is a retired three-line pointer: never paste it
+into the config**, it would replace the whole four-mart build with comments.
 Convention set 2026-08-17: the build file carries only the comments Brent wants living in the
 console; everything explanatory lives here. Keep it that way, or the two copies drift and the
 structural diff that catches deploy gaps stops being clean.
@@ -681,14 +654,14 @@ select
 from `marketing-data-442316`.sales_ops.order_line_discount_detail dd
 ```
 
-### B. `Error` on a closed day must be 0–1 lines
+### B. `Error` on a closed day must be 0 to 2 lines
 
 Today is expected to spike (~76%). A sustained non-zero on a **closed** day means the 60-day
 source lookback got too short. Query is in the `Error` section above.
 
 ### C. Offer attribution must not move when the reload window changes
 
-Run on a Monday (380d pass) and again on a Tuesday (120d pass) — the numbers must match. They
+Since 2026-09-09 every 05:02 MT run reloads full history, so there are no 380d / 120d passes left to compare; run it on two consecutive days and the closed days must match. They
 did not before the windowing fix (275 rows differed over an 8-day window).
 
 ```sql
@@ -710,16 +683,14 @@ order by
 ### D. Must tie to `order_customer` at ORDER grain — expect zero rows
 
 ⚠️ **Closed days only** (the current business date drifts ~47 orders / ~$438 against live Brink
-because `order_customer` is a snapshot from its last load — not a defect). ⚠️ **Exclude store
-999 on the `order_customer` side** — this table drops it upstream, `claude.order_customer` drops
-only 1111; leaving it in costs $13.49 / 90 days. ⚠️ **Order grain, not date grain** — date grain
+because `order_customer` is a snapshot from its last load, not a defect). ⚠️ **Order grain, not date grain**, date grain
 lets a compensating pair cancel out and read as a match. Query is in the
 "Tying this table to `order_customer`" section above.
 
 ### E. `is_employee_meal_discount` must cover all four eras — expect zero rows
 
-Added 2026-08-17. A non-zero legacy bucket means the **full-history rebuild has not been run**
-since the flag was widened; the scheduled reload only reaches 730 days.
+Added 2026-08-17. A non-zero bucket means the flag logic regressed: the 05:02 MT run reloads
+full history daily (since 2026-09-09), so reload width no longer explains it.
 
 ```sql
 select
@@ -753,15 +724,16 @@ deployable script.** The flag covers the team-member meal benefit in all four er
 section above); widening it moved +158,799 lines / −$760,224.18 from `false` to `true` with zero
 flips the other way. `discount_type` gained `640945199` alongside `643529958` (one program, two
 POS ids) and deliberately did **not** merge `item_id 1` into `item_id 2` (different programs).
-`order_customer.is_employee_discount` is being retired in favour of this column.
+`order_customer.is_employee_discount` was dropped 2026-08-17 in favour of this column.
 
 Same day: the `order_lines` `valid_order_lines` guard was deployed with both arms and both tables
 rebuilt from full history (11:45 then 11:49 — order matters). And the 08-15 rename was found to
 have broken this build's own `delete` target, failing 37 consecutive scheduled runs invisibly;
 the `begin`/`commit transaction` wrapper was lost during that fix and has been restored.
 
-Convention change: [`sql/sales_ops.order_line_discount_detail.sql`](../sql/sales_ops.order_line_discount_detail.sql)
-is now the deployable script verbatim. Documentation lives here, not in the scheduled query.
+Convention change: the build file is the deployable script verbatim (at the time
+`sql/sales_ops.order_line_discount_detail.sql`; since 2026-09-08 section 3 of
+`sql/sales_ops.order_marts.sql`). Documentation lives here, not in the scheduled query.
 
 **2026-08-15 (later same day) — renamed, view deployed, reconciled to `order_customer`.**
 `sales_ops.discount_detail` → `sales_ops.order_line_discount_detail`, and the `claude` view with

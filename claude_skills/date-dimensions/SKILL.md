@@ -1,6 +1,6 @@
 ---
 name: date-dimensions
-description: How to group and compare Cafe Zupas data over time using claude.date_dim — fiscal years, quarters, periods (4-4-5), fiscal weeks, week endings, holidays, and continuous period/week counters. Use whenever a question says "period", "P8", "fiscal year/quarter", "same period last year", "holiday", or needs weekly/period bucketing beyond plain months. Pairs with sales-ops-orders (which owns the Mon–Sat business-week and week-ending-Saturday rules).
+description: How to group and compare Cafe Zupas data over time using claude.date_dim, fiscal years, quarters, periods (4-4-5), fiscal weeks, week endings, holidays, and continuous period/week counters. Use whenever a question says "period", "P8", "fiscal year/quarter", "same period last year", "holiday", or needs weekly/period bucketing beyond plain months. Pairs with sales-ops-orders (trading is Mon–Sat; the reporting week is Mon–Sun, labelled by its Sunday).
 ---
 
 # Date dimensions and the fiscal calendar (`claude.date_dim`)
@@ -173,9 +173,9 @@ These forks join the standard set in `ask-a-data-question`:
    disagree near year-end (2025-12-29 → 12-31 is calendar 2025 but FY2026 P1). If the
    user doesn't say, ask, with the date spans in the option labels. "Period" needs no
    fork — it can only mean fiscal.
-2. **"Week" — business (Mon–Sat, Saturday label) or fiscal (Mon–Sun)?** Default to
-   business week for sales reporting; use fiscal only when the question is anchored to
-   periods. Don't ask unless the question mixes the two — state which you used.
+2. **"Week" is one definition:** Mon–Sun, labelled by its Sunday (`dd.week_ending` =
+   `last_day(d, week(monday))`). No fork to ask. Trading is Mon–Sat, so per-trading-day
+   averages divide by 6.
 3. **"Holiday sales" — the day, or the span?** Memorial Day alone vs its weekend; C5 vs
    Thanksgiving Day. The labels encode this — show the user which labels you counted.
 

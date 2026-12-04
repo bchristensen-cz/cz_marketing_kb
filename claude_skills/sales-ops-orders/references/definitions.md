@@ -151,7 +151,9 @@ never placed an app order in their lifetime.
   `app_purchase_mode` (`app_orders_and_scans` / `app_orders_only` / `scans_only` / NULL),
   `is_app_purchaser` (now identical to `is_app_user`), `is_app_session_user`, `app_orders_l12m`,
   `in_store_scans_l12m`, `app_session_days_l90`, the three `last_*_date` columns and two lifetime
-  counts, rebuilt daily at 05:20 MT with windows anchored on `attribute_asof_date`. Use the table
+  counts, rebuilt daily at 11:20 UTC (04:20 MST / 05:20 MDT) with windows anchored on
+  `attribute_asof_date`. In standard time that is before the 05:02 MT mart rebuild, so treat
+  the values as one day older than `attribute_asof_date` (see `customer_attribute.md`). Use the table
   for segmentation of known customers; use the query below when the as-of date is not yesterday.
   **`is_app_user`, `app_user_type` and `app_purchase_mode` are also on `claude.order_customer`**,
   so standard users can split orders by app-user status directly: all three are **NULL on

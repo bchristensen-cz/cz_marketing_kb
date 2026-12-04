@@ -9,7 +9,13 @@ view over [`sales_ops.item_price_history`](sales_ops.item_price_history.md). Bui
 `brink.brinkItems` holds only today's price, and it lags: Fountain Bev rings $3.19 at all 94 stores since
 2026-01-19 while the master still says $2.99. So "what did this item cost on a date", "when did the price
 change" and "what is the price today" had no reliable answer for a standard user. The parent table rebuilds
-price history from the price actually rung on each sale line, every Monday.
+price history from the price actually rung on each sale line, every Monday (14:00 UTC = 07:00 MST /
+08:00 MDT).
+
+⚠️ **2026-12-04:** `is_active` is on the table because of a manual rebuild on 2026-12-03. The weekly
+scheduled config has not yet been seen running that text (see the parent dictionary). If
+`where is_active` fails with an unrecognized-name error after Monday 2026-12-07, the scheduled run
+rebuilt the table from the older text: report it to the steward, do not fall back to `is_current`.
 
 The `claude` dataset is authorized on `sales_ops` at the dataset level (`targetTypes: ["VIEWS"]`), so the
 view inherited access with no extra grant.

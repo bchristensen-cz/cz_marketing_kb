@@ -2,7 +2,8 @@
 
 **One row per `item_id` per `snapshot_date`.** A weekly copy of the structural columns of
 [`sales_ops.items`](sales_ops.items.md), taken by the "Weekly menu drift check" scheduled task
-(Mondays 07:00 America/Denver) so that renames, size changes, category moves, `item_type` moves,
+(Mondays, observed about 13:07 UTC = 06:07 MST / 07:07 MDT, which is before that day's 13:30 UTC
+`sales_ops.items` build, so each snapshot normally holds Sunday's build; 2026-11-02 ran at 13:57 UTC, after the build) so that renames, size changes, category moves, `item_type` moves,
 price edits and digital-menu toggles are visible week over week.
 
 - **Why it exists:** the item dimension is rebuilt in full every morning (`create or replace`), and
@@ -10,7 +11,8 @@ price edits and digital-menu toggles are visible week over week.
   on every historical line from the *current* Brink master. Neither table carries any history of
   what an item used to be called or where it used to sit. A rename or a category move is therefore
   invisible everywhere except in a diff of two snapshots.
-- **Grain:** (`snapshot_date`, `item_id`). 3,242 rows per snapshot (one per Brink item).
+- **Grain:** (`snapshot_date`, `item_id`). One row per Brink item (3,242 on 2026-09-24,
+  3,260 on 2026-11-30). Nine snapshots through 2026-11-30; Mondays 2026-09-28 and 2026-10-12 are missing.
 - **Partition:** `snapshot_date`. **Clustered** on `item_id`. Filter the partition.
 - **Build:** block 1 of [`sql/checks/menu_drift_weekly.sql`](../sql/checks/menu_drift_weekly.sql):
   `create table if not exists` + `delete` today's partition + `insert` from `sales_ops.items`.

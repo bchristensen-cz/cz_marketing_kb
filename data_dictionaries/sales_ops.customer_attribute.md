@@ -446,7 +446,7 @@ Against the canonical query with both windows closed on 2026-09-16:
 ### Post-deploy, against the live table (2026-07-29)
 
 The deployed table reconciles **exactly** to `order_customer` under the same filters
-(`business_date` 2018-08-07 → `attribute_asof_date`, `store_id <> 1111`,
+(`business_date` 2018-08-07 → `attribute_asof_date`, `store_id not in (1111, 999)`,
 `mapped_cust_id is not null`, `customer_type = 'person'`):
 
 | Measure | `customer_attribute` | `order_customer` | Match |

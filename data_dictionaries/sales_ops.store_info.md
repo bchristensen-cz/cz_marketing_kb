@@ -373,7 +373,7 @@ open KB gap; do not invent one per-session.
   it turns up in analyst SQL as a bare `store_id <> 50` exclusion. That exclusion is not a comp
   filter and does not make a comp base: store 50 is already outside `is_comp_store = 1`.
 - **Store 1111 is absent from this table**, so an **inner** join silently drops the test store.
-  Convenient, but keep the explicit `store_id <> 1111` filter, because a `left join` (or no join)
+  Convenient, but keep the explicit `store_id not in (1111, 999)` filter, because a `left join` (or no join)
   lets it back in. Store `999` is likewise absent.
 - **`is_comp_store` is INT64.** `= true` fails with a type error, the same trap as the legacy
   `iscatering` column.

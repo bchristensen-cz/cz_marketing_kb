@@ -98,7 +98,7 @@ a long tail of comma-joined split tenders (~0.3% of orders). Rare tail also seen
 (separate from `house_account`, 620), `catering invoice payment` 4, `ue payment` 2,
 `dd payment` 2.
 
-> ### 🚨 The `'discount'` branch is dead code as of 2026-08-17 — every fully-discounted order now reads `'no_payment'`
+> ### Resolved: the `'discount'` branch was dead code from 2026-08-17 until the sign fix; in that window every fully-discounted order read `'no_payment'`
 >
 > Found 2026-08-21 (query-log review). The branch tests `total_discount_amount > 0`, but the
 > 2026-08-17 `order_customer` build change (`sum(p.amount) * -1`, added so discounts could be summed

@@ -92,7 +92,7 @@ artifacts/            Click-to-answer HTML report builders (Cowork artifacts)
 
 Loyalty questions use the `sessionm-loyalty` skill; paid-media questions use the `paid-media`
 skill. Partition columns by domain: `business_date` (order_customer, order_sequence, order_lines,
-item_daily, ad_spend_daily), `create_date` (loyalty_campaign_participation), `reach_week` (ad_reach_weekly),
+item_daily, order_line_discount_detail, order_payment_tender, ad_spend_daily), `create_date` (loyalty_campaign_participation), `reach_week` (ad_reach_weekly),
 and `activity_date` for filtering loyalty_points_activity.
 
 More marts are being added in the `claude` dataset — documented here as they land.

@@ -253,7 +253,6 @@ and oc.business_date between @start and current_date('America/Denver')
 and oc.mapped_cust_id is not null
 and oc.customer_type = 'person'
 and oc.is_catering = false
-and oc.store_id not in (1111, 999)
 )
 select
 s.wk as week_start

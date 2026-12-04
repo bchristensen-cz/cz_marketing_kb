@@ -18,7 +18,7 @@ Use this table for anything involving *where an order sits in a customer's histo
 | Clustered by | `brink_order_id`, `mapped_cust_id` |
 | Refresh | `create or replace` in full on **every run** of the chained order-marts scheduled query (statement 2, right after `order_customer` commits), hourly at :02, 5am full refresh, 8am–11pm intraday, hours 0–4 / 6–7 skip. The hour is Denver wall clock, so 05:02 does not move at DST. Since 2026-09-08 also reads `sales_ops.cust_map` (rebuilt daily 10:15 UTC = 03:15 MST / 04:15 MDT, always before the 05:02 run) and `pulse.customers`. Cost measured 2026-07-24: ~420 MB scanned, ~97 slot-seconds per run (pre-rework). |
 | Source build script | `sql/sales_ops.order_marts.sql` (statement 2, after the `order_customer` transaction) |
-| Upstream | `sales_ops.order_customer`, `sales_ops.cust_map` (2026-09-08), `pulse.customers` (2026-09-08, for `mapped_email` / `customer_type`), `pulse.order_customers` (2026-10-22, provenance timestamps, deduped per `order_id`) |
+| Upstream | `sales_ops.order_customer`, `sales_ops.cust_map` (2026-09-08), `pulse.customers` (2026-09-08, for `mapped_email` / `customer_type`), `pulse.order_customers` (2026-10-23, provenance timestamps, deduped per `order_id`) |
 
 ## Columns
 

@@ -1,6 +1,6 @@
 # Data Dictionary: `marketing-data-442316.sales_ops.cust_map`
 
-> **Pulse type change 2026-09-23 (resolved).** `pulse.orders.is_catering`, `pulse.customers.is_catering` and `pulse.order_customers.is_loyalty_user` became INT64 (0/1) and Pulse ids NUMERIC. The scheduled query was patched (`= 0` / `= 1`, `acct_id` cast to INT64 in all three tiers) and runs clean. `sql/sales_ops.cust_map.sql` matches the deployed text as of 2026-12-04 (whitespace-stripped md5 `9f3b735144bbd5370cad0cac2cff5296` on both sides). Because the build is `create or replace`, a failed run leaves the previous day's table in place.
+> **Pulse type change 2026-09-23 (resolved).** `pulse.orders.is_catering`, `pulse.customers.is_catering` and `pulse.order_customers.is_loyalty_user` became INT64 (0/1) and some Pulse ids NUMERIC (`pulse.orders.customer_id` is INT64). The scheduled query was patched (`= 0` / `= 1`, `acct_id` cast to INT64 in all three tiers) and runs clean. `sql/sales_ops.cust_map.sql` matches the deployed text as of 2026-12-04 (whitespace-stripped md5 `9f3b735144bbd5370cad0cac2cff5296` on both sides). Because the build is `create or replace`, a failed run leaves the previous day's table in place.
 
 **One row per distinct email.** Resolves an email address (the one a guest typed on a digital order, or the one on a Pulse account) to **one** Pulse customer id, `acct_id`. Steward-owned identity helper, **not a reporting table** — it exists to feed `sales_ops.order_sequence.mapped_cust_id` (see that dictionary for the five-branch coalesce that consumes it). Rewritten by the steward 2026-09-09 ("v2": three explicit tiers, single `acct_id`); the repo caught up with the deployed text 2026-09-23.
 
@@ -48,4 +48,4 @@ The email universe is the union of every non-system order email and every non-sy
 - **`map_source = 'order_max'` is a heuristic** ("highest id ever seen with this address"), chosen by the steward for guest checkouts (see `design/crm_identity_hygiene_plan.md`). It is not a merge decision.
 - **Deployed vs proposed text differ by one tiebreak.** `sql/analysis/sales_ops.cust_map_v2_proposed.sql` (untracked working file) orders tier 1 by `created_at desc` only; production adds `o.acct_email = o.email desc` in front. Production is canonical.
 - **Timing.** 10:15 UTC build (03:15 MST / 04:15 MDT), consumed by the 05:02 MT full refresh of the order marts. A same-day intraday run of the marts uses the map as of that build.
-- **Type fragility (2026-09-23).** Raw Pulse booleans are INT64 and Pulse ids NUMERIC; the build compares to 0/1 and casts ids to INT64.
+- **Type fragility (2026-09-23).** Raw Pulse booleans are INT64 and some Pulse ids NUMERIC; the build compares to 0/1 and casts ids to INT64.

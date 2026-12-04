@@ -52,7 +52,6 @@ from `marketing-data-442316`.claude.order_lines ol
 where 1=1
 and ol.business_date between @start_date and @end_date
 and ol.line_item_type = 'promotion'
-and ol.store_id not in (1111, 999)
 group by 1
 order by promotion_amount
 ```
@@ -72,7 +71,6 @@ from `marketing-data-442316`.claude.order_lines ol
 where 1=1
 and ol.business_date between @start_date and @end_date
 and ol.line_item_type = 'discount'
-and ol.store_id not in (1111, 999)
 group by 1
 order by discount_amount
 ```

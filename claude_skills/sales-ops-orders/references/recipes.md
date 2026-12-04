@@ -58,7 +58,6 @@ case
 from `marketing-data-442316`.claude.order_customer oc
 where 1=1
 and oc.business_date >= date_sub(current_date('America/Denver'), interval 30 day)
-and oc.store_id not in (1111, 999)
 and oc.is_catering = false
 group by 1
 order by 2 desc
@@ -256,7 +255,6 @@ select distinct ol.brink_order_id
 from `marketing-data-442316`.claude.order_lines ol
 where 1=1
 and ol.business_date between @start and @end
-and ol.store_id not in (1111, 999)
 and ifnull(ol.item_type, '') not in ('Discount', 'Promotion')
 and ifnull(ol.rev_center_name, '') not in ('Discount', 'Promotion')
 and ifnull(ol.line_item_type, '') not in ('discount', 'promotion')
@@ -467,7 +465,7 @@ Four things in it are deliberate and worth reusing:
    is what makes "first seen" meaningful.
 
 Scope notes: `item_type = 'Entree'` reflects that VTOs are entrees — widen it deliberately, and
-remember `item_type` is the closed 7-value domain (menu categories live in `rev_center_name`).
+remember `item_type` is the closed 8-value domain (menu categories live in `rev_center_name`).
 `is_catering = false` keeps catering-only SKUs out. And `select *` on `order_lines` for this is
 expensive — the steward's own `select *` variant billed **27.12 GiB** against **3.43 GiB** for the
 column-projected equivalent over the same window.

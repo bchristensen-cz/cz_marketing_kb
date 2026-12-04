@@ -41,4 +41,14 @@ Before using it, scan the gotchas in
 3. **`total_payment_amount` is gross tendered (includes tips), not sales** — quote
    `net_sales` from `order_customer` for sales, always.
 4. **Split tenders make `payment_tender` a non-enum** — `'cash, visa'` ≠ `'visa, cash'`;
-   bucket comma values as `'split'` for clean breakdowns (~0.3% of orders).
+   use `primary_tender` (largest tender) for one value per order, or bucket comma values as
+   `'split'` (~0.3% of orders).
+
+**How much each tender paid** is on the view too (since 2026-10-05): `tenders` is an array of
+`(tender, amount)`, largest first. `cross join unnest(t.tenders) x`, or
+`(select sum(x.amount) from unnest(t.tenders) x where x.tender like '%givex%')` for one
+tender's share of an order. Amounts are money tendered (tax and fees included), not sales.
+Never say per-tender amounts are unavailable.
+
+The view is now a wrapper over the daily table `sales_ops.order_payment_tender` (07:00 MT),
+so the current day isn't in it until tomorrow morning.

@@ -1,25 +1,33 @@
 # Data Dictionary: `marketing-data-442316.claude.order_payment_tender`
 
 **One row per `brink_order_id`** — same grain and population as `claude.order_customer`
-(rolling 3-year window, `store_id not in (1111, 999)`). View over the raw payment tables
-(`pulse.order_payments`, `pulse.stripe_order_payments`, `pulse.tenders`,
-`brink.brinkOrderPayment`, `brink.brinkTenders`). Build script:
-[`sql/claude.order_payment_tender.sql`](../sql/claude.order_payment_tender.sql).
-Deployed 2026-08-05; trimmed to five columns later the same day; `tender_count` added
-2026-10-02 (see version notes at the bottom).
+(rolling 3-year window, `store_id not in (1111, 999)`).
+
+**Since 2026-10-05 the view is a thin wrapper** (`select * ... where business_date >= 3-year
+window`) over the table **`sales_ops.order_payment_tender`**, rebuilt by a **daily scheduled
+`create or replace table`** (07:00 MT; `scheduled_query_*` jobs), partitioned by
+`business_date`, clustered by `store_id, primary_tender`. The table reads the raw payment
+tables (`pulse.order_payments`, `pulse.stripe_order_payments`, `pulse.tenders`,
+`brink.brinkOrderPayment`, `brink.brinkTenders`). Scripts:
+[`sql/claude.order_payment_tender.sql`](../sql/claude.order_payment_tender.sql) (view) and
+[`sql/sales_ops.order_payment_tender.sql`](../sql/sales_ops.order_payment_tender.sql)
+(build, synced from the 2026-12-03 07:00 run). The view was first deployed 2026-08-05;
+see version notes at the bottom.
 
 **This view is the sanctioned wrapper around the raw payment tables. Never query those
 directly** — they contain cancelled, failed, refunded, and soft-deleted payment rows that
-this view already filters out (~230K rows / $43M of non-settled noise in
+the build already filters out (~230K rows / $43M of non-settled noise in
 `pulse.order_payments` alone).
+
+**Freshness:** the table is rebuilt once a day, so today's orders are not here until the
+next morning's run. Questions about the current day go to `order_customer` for amounts.
 
 ## Why it exists
 
-Payment tender was requested for a recent (and possibly short-lived) effort. It is
-deliberately a **standalone view, not columns on `order_customer`**: payment questions are
-rare, a view deploys with one statement (no scheduled-query redeploy risk), and it can be
-retired without touching the canonical mart. If payment questions become frequent, the
-upgrade path is a small scheduled mart table partitioned on `business_date`.
+Payment tender was requested for a short-lived effort and started as a standalone view
+(not columns on `order_customer`). Payment questions kept coming, so on 2026-10-05 it took
+the upgrade path: a scheduled table partitioned on `business_date`, with the view kept as
+the stable name users query.
 
 ## Columns
 
@@ -27,14 +35,52 @@ upgrade path is a small scheduled mart table partitioned on `business_date`.
 |---|---|---|
 | `brink_order_id` | INTEGER | Join key to `claude.order_customer` |
 | `pulse_order_id` | INTEGER | NULL for POS-only orders |
-| `business_date` | DATE | Same value as on `order_customer`. Always filter it |
-| `payment_tender` | STRING | **The answer column.** Lowercase. Multi-tender orders are comma-joined, largest amount first (`'cash, visa'`). See values below |
-| `tender_count` | INTEGER | Number of distinct tender names in `payment_tender`, counted in the same source the names came from (pulse if present, else brink). `1` for a single tender, `2+` for a split, **`0` for `'discount'` / `'no_payment'`**. Never NULL. Added 2026-10-02 |
-| `total_payment_amount` | FLOAT | Amount tendered, from Brink. **Duplicates `order_customer.total_payment_amount`** (verified 128,806 of 128,829 orders match over 7 days) |
+| `business_date` | DATE | Same value as on `order_customer`. Partition column: always filter it |
+| `store_id` | INTEGER | Store, same as on `order_customer`. Cluster column |
+| `payment_tender` | STRING | **The answer column for "how did they pay".** Lowercase. Multi-tender orders are comma-joined, largest amount first (`'cash, visa'`). See values below |
+| `primary_tender` | STRING | The largest tender on the order (first element of `tenders`). NULL when `tenders` is empty (`'discount'` / `'no_payment'`). Use it for a clean one-value-per-order breakdown instead of bucketing comma strings. Cluster column |
+| `tenders` | ARRAY<STRUCT<tender STRING, amount NUMERIC>> | **Per-tender amounts.** One element per distinct tender name, ordered by amount desc. Same source rule as `payment_tender`: pulse settled payments if the order has any, else brink. Empty array (never NULL) for `'discount'` / `'no_payment'`. See "Per-tender amounts" below |
+| `tender_count` | INTEGER | Number of elements in `tenders` (distinct tender names, same source). `1` for a single tender, `2+` for a split, **`0` for `'discount'` / `'no_payment'`**. Never NULL. Added 2026-10-02 |
+| `total_payment_amount` | FLOAT | Amount tendered, **always from Brink** (even when `tenders` came from pulse). **Duplicates `order_customer.total_payment_amount`** (verified 128,806 of 128,829 orders match over 7 days) |
 
-The view's real payload is **`payment_tender`**; the amount column exists for convenience
-and validation. Tips and change are **not** on this view — read `total_tip_amount` and
+Tips and change are **not** on this view as columns — read `total_tip_amount` and
 `total_change` from `order_customer`.
+
+## Per-tender amounts (`tenders`)
+
+How much of an order each tender paid. Unnest it:
+
+```sql
+select
+  t.brink_order_id
+, x.tender
+, x.amount
+from `marketing-data-442316`.claude.order_payment_tender t
+	cross join unnest(t.tenders) x
+where 1=1
+and t.business_date = '2026-11-18'
+and t.tender_count > 1
+```
+
+Order-level sum of one tender (pattern used by the catering points audit for Givex):
+
+```sql
+, (select sum(x.amount) from unnest(t.tenders) x where x.tender like '%givex%') as givex_amount
+, (select sum(x.amount) from unnest(t.tenders) x) as paid_amount
+```
+
+Worked example: order `2487069161474` = visa $292.05 + givex $10.44 = $302.49.
+
+- **Amounts are money tendered, not sales.** They carry tax and fees, so a split cannot be
+  compared to `net_sales` directly. To ask "how much food did a tender pay", subtract the
+  non-food part (`paid_amount - (net_sales - total_fees_amount)`) first and decide which
+  tender absorbs it.
+- **Tips appear not to be in the pulse amounts** (spot checks 2026-12-03). The brink branch
+  uses `brinkOrderPayment.Amount`, with `TipAmount` held separately. Don't add tips to a
+  tender amount from this column.
+- **The source switches per order.** A digital order with an extra in-store tender shows
+  only its pulse tenders, so the array can sum to less than `total_payment_amount` (Brink).
+- Two cards on the **same** tender name collapse into one element with the summed amount.
 
 ## How `payment_tender` is built
 
@@ -138,11 +184,9 @@ so inner vs left join gives the same result — left is the house convention.
 
 - **Broke and was redeployed 2026-09-23.** The Pulse feed reload changed `pulse.order_payments.is_processed / is_cancelled / is_failed / is_refund / is_removed` from BOOL to INT64 (0/1), and the view stopped parsing (`No matching signature for function IFNULL: INT64, BOOL`) for every query from ~07:30 to ~14:30 MT. The five predicates now compare to `1` / `0`; output and semantics are unchanged (verified: yesterday's tender mix reads visa 13,431 / doordash 3,562 / mastercard 3,054 / apple pay 2,805 / amex 1,590 / cash 1,489). Raw Pulse flag types are not stable across feed reloads — see the `order_customer` dictionary header for the full list of columns that changed.
 
-- **🛑 Access: the view reads `pulse` and `brink`, which need the authorized-dataset
-  entry.** `sales_ops` carries `{dataset: claude, targetTypes: [VIEWS]}` in its access
-  list; as of 2026-08-05 **`pulse` and `brink` do not**, so a standard user querying this
-  view gets `Access Denied` until the `claude` dataset is authorized on both (BigQuery
-  console → dataset → Sharing → Authorize datasets). Remove this bullet once granted.
+- **Access:** since 2026-10-05 the view reads only `sales_ops.order_payment_tender`, and
+  `claude` is authorized on `sales_ops`, so standard users need no grant on `pulse` /
+  `brink` (the 2026-08-05 access problem is gone with the old view body).
 - **The latest loaded business_date shows `'stripe'` as a placeholder tender.** Online
   card orders land in `pulse.order_payments` (tender name `Stripe`) before
   `pulse.stripe_order_payments` records the succeeded charge with its network detail, so
@@ -176,11 +220,17 @@ so inner vs left join gives the same result — left is the house convention.
   days). Unexplained; immaterial. Open item on the Claude Data board.
 - **`unknown`** = settled payments whose tender name is unresolvable (~500/week, amounts
   near $0).
-- **Every query scans a few GB** regardless of date range — the raw payment tables are
-  unpartitioned, so `business_date` filters prune only the `order_customer` side. About
-  1–2¢ per query at on-demand pricing; fine at occasional volume.
+- **Filter `business_date`; it prunes now.** The table is partitioned on it (about 2.4 GB,
+  30.2M rows in total as of 2026-12-03), so a date filter scans only those days.
 
 ## Version notes
+
+**2026-10-05 (steward):** the view body moved into a daily scheduled table
+`sales_ops.order_payment_tender` and the view became `select *` over it. New columns:
+`store_id`, `primary_tender`, `tenders` (per-tender amounts). Same grain, same tender
+rules. The repo kept the old view body until **2026-12-03**, when both scripts were synced
+from the deployed text (the dictionary also still said there were no per-tender amounts,
+which sent the catering points audit down a pro-rata workaround it didn't need).
 
 **2026-10-02 (steward):** added `tender_count` — an add, so the view was redeployed with
 `create or replace view` (select-list view; adds, renames and drops all need the redeploy).

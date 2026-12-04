@@ -595,7 +595,8 @@ order by
   would silently double `discount_amount` without it.
 - **Access:** the view reads `sales_ops`, which already carries
   `{dataset: claude, targetTypes: [VIEWS]}` in its access list, so **no new authorized-dataset
-  grant is needed** (unlike `claude.order_payment_tender`, which reads `pulse`/`brink`).
+  grant is needed** (`claude.order_payment_tender` read `pulse`/`brink` until it moved onto
+  `sales_ops.order_payment_tender` on 2026-10-05).
 - **`select *` freezes at view-creation time.** If a column is added to or renamed on
   `sales_ops.order_line_discount_detail`, redeploy this view with an identical `create or replace` — the
   `INFORMATION_SCHEMA` metadata and the actual behaviour will disagree until you do.

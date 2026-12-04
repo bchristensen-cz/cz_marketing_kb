@@ -49,6 +49,7 @@ Column docs in `data_dictionaries/`: one file per view. Read them before writing
 | Offers redeemed | `countif(is_redeemed)` from `loyalty_offer_usage` |
 | Redemption rate | `countif(is_redeemed) / count(*)` **split by `offer_kind`** — never blended |
 | Campaign participants | `count(distinct user_id)` from `loyalty_campaign_participation` where `action_category in ('achievement_earned','reward_awarded')` |
+| Expected catering points (audit) | Catering orders only, `ceil(net_sales - fees - givex-paid food)`, no credit for orders with no `sm_external_user_id`, compared to the program-year catering ledger. Full rules and SQL: [references/catering_points_earning.md](references/catering_points_earning.md) |
 
 ## Point expiration rules (business rules, steward 2026-07-28)
 

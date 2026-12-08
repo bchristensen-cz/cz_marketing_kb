@@ -27,6 +27,8 @@ Provisioning a new person (Claude seat, BigQuery access, Asana, verification, qu
 
 Braze-focused projects (e.g. **Braze Canvas Creation**) get their own instruction block from `BRAZE_PROJECT_SETUP.md`: the same pointing-first protocol plus the handful of Braze backstops that stop silent wrong numbers when the Braze MCP connector and dashboard sit next to BigQuery.
 
+Code projects that read BigQuery (the steward's repos in `C:\dev`) get wired to this KB with the prompt in `PROJECT_SETUP.md`: a pointer section for their `CLAUDE.md`, a `-- kb:` commit header on every committed query, and an audit of their existing SQL.
+
 ## Structure
 
 ```

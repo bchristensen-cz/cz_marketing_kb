@@ -90,7 +90,10 @@ Rules:
 5. **Prices vary by store.** A "chain price" is the most common active price across stores;
    show the store count at each price rather than an average.
 6. **It is list price**, before modifier upcharges, discounts and combo allocation. Combo
-   components (Try 2, Kids Combo entrées) are not in the table; their value is the combo's.
+   components (Try 2, Kids Combo entrées) are not in the table: Brink rings them at $0. The Try 2
+   Combo itself is (any `item_name = 'Try 2 Combo'` id: $13.29 In-Store / Digital, $16.61
+   DoorDash / UberEats / GrubHub on 2026-12-06). For what an entrée is worth **inside** a Try 2,
+   use `claude.try2_component_price` (next section).
 7. **Not every item has a row**: a week needs at least 5 lines with one price at 70% or more to
    count, so very low-volume items may have no active row. Say so; do not fall back to the
    master price silently.
@@ -124,4 +127,36 @@ where h.item_id = 642351124
 and h.price_seq > 1
 group by 1, 2, 3
 order by first_store_date
+```
+
+## Try 2 component value: `claude.try2_component_price` (new 2026-12-08)
+
+"What is a sandwich / soup / salad / bowl worth inside a Try 2" goes here. One row per week
+(ending Sunday) x `item_id` x `price_channel`, chain-wide, catering excluded, from 2023-01-08.
+Rebuilt Mondays as the second statement of the `item_price_history` script. Dictionary:
+[`sales_ops.try2_component_price.md`](../../../data_dictionaries/sales_ops.try2_component_price.md).
+
+- **It is an allocation, not a price.** Brink rings every component at $0. The order build pools the
+  combo price, leaves a premium upcharge on its entrée and splits the rest by regular price, so the
+  value depends on the **partner** item. Quote `try2_avg_value` with the p10 / p90 spread, never as
+  "the Try 2 price of X".
+- **Compare within a channel**: `standalone_avg_price` and `try2_vs_standalone_pct` sit on the same row.
+  Week ending 2026-12-06, In-Store: Turkey Bacon Avocado $7.34 in Try 2 vs $8.39 alone (-12.5%),
+  Brisket Grilled Cheese $8.41 vs $9.39 (-10.4%), Lobster Bisque (half) $5.58 vs $6.19 (-9.9%).
+- `combo_price` = the most common Try 2 Combo price across stores that week in that channel.
+
+```sql
+-- what an entree earns inside a Try 2 vs alone, last 4 complete weeks, In-Store
+select
+t.item_name
+, t.item_size
+, sum(t.try2_units) as try2_units
+, round(sum(t.try2_avg_value * t.try2_units) / sum(t.try2_units), 2) as try2_avg_value
+, round(sum(t.standalone_avg_price * t.standalone_units) / nullif(sum(t.standalone_units), 0), 2) as standalone_avg_price
+from `marketing-data-442316`.claude.try2_component_price t
+where 1=1
+and t.price_channel = 'In-Store'
+and t.week_ending >= date_sub(last_day(date_sub(current_date('America/Denver'), interval 7 day), week(monday)), interval 21 day)
+group by 1, 2
+order by try2_units desc
 ```

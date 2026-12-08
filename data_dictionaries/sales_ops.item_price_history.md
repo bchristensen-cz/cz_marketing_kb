@@ -10,12 +10,13 @@ today's price and is not always current (see the gotchas).
 - **Grain:** (`item_id`, `store_id`, `price_channel`, `price_seq`). Clustered on `item_id`, `store_id`.
 - **Coverage:** complete Mon-Sun weeks from 2018-08-13 to the Sunday before the run. Stores 1111 and 999 excluded; store 9999 (no `store_info` row, 22 rows, NULL `store_name`) is present.
 - **Size at first build (2026-12-02):** 271,335 rows, 102,047 current, 12,999 active (table rebuilt by a manual job 2026-12-03 09:07 MT with `is_active` and the `IsCleared` filter; row count unchanged), 169,288 price changes, 1,118 items, 96 stores. Audited 2026-12-03: 0 FAIL, 119 re-derived rows matched on every field.
-- ⚠️ **Scheduled config text unverified (2026-12-04).** The config has run only twice, both manual triggers on
-  2026-12-02 (16:26 and 16:27 MT), and that text had neither `is_active` nor the `IsCleared` filter. The live
-  23-column table came from the manual 2026-12-03 job. Until the first Monday run (2026-12-07) is checked, do not
-  assume the config matches the repo script: if it still holds the 12-02 text, that run drops `is_active`, every
-  `where is_active` query fails, and cleared lines re-enter the price rule. The hourly order marts also read this
-  table for the Try 2 regular-price weights.
+- **Scheduled config verified 2026-12-08.** The config text equalled this repo script (with `is_active` and the
+  `IsCleared` filter), and the first Monday run fired 2026-12-07 14:00 UTC: 272,126 rows, 17,095 active. The hourly
+  order marts read this table for the Try 2 regular-price weights.
+- **The same script builds a second table** since 2026-12-08: [`sales_ops.try2_component_price`](sales_ops.try2_component_price.md)
+  (what an entrée is worth inside a Try 2). Config text updated through the Data Transfer API and verified equal to
+  the repo file the same day; `bq update --params` fails on Windows because the script exceeds the 8,191-character
+  command line.
 - **Exposed to standard users** as the pass-through view [`claude.item_price_history`](claude.item_price_history.md) (2026-12-03).
 
 ## The rule

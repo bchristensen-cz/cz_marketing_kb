@@ -49,7 +49,7 @@ intent (steward call 2026-09-14).
 | `lifetime_orders` | INTEGER | Distinct `brink_order_id`, summed by day, so an item bought on two days counts twice. A true lifetime distinct-order count needs `order_lines` |
 | `units_28d`, `gross_sales_28d` | FLOAT | Trailing 28 days from the run date |
 | `units_365d`, `gross_sales_365d` | FLOAT | Trailing 365 days |
-| `avg_unit_price_90d` | FLOAT | Trailing-90-day gross ÷ units. **The column that makes a wrong item pick visible** — a Mini reading $10.25 instead of $9.00 means the name blended two ids |
+| `avg_unit_price_90d` | FLOAT | Trailing-90-day gross ÷ units. **The column that makes a wrong item pick visible** — a Mini reading $10.25 instead of $9.00 means the name blended two ids. ⚠️ It blends standalone and Try 2 allocated value and all channels (2026-12-08: Brisket Grilled Cheese $8.80 here vs $9.39 list, 74% of its lines are in combos), and Try 2 headers read $0.00 because the allocation moves their value to the entrées. For in-combo value use `claude.try2_component_price` |
 | `sold_as` | STRING | `item` 805 / `modifier` 789 / `item & modifier` 655 / `other` 11 / NULL 1,000 (never sold), 2026-12-04. A `modifier`-only id will never appear in a menu-mix count built on `line_item_type = 'item'` |
 | `is_catering_item` | BOOLEAN | **True when 100% of the item's lines are on catering orders: 61 ids** (2026-12-04) (e.g. every `Cater …` Box Lunch). This is the SKU-level catering flag `order_lines.is_catering` cannot give you, that column describes the *order*, not the item |
 | `catering_unit_share` | FLOAT | 0 to 1. Use it instead of the boolean when you want "mostly catering", not "only catering" |
@@ -60,7 +60,7 @@ intent (steward call 2026-09-14).
 | `store_count_active` | INTEGER | Current rows flagged Active. **Config, not sales**, 955 never-sold ids are Active somewhere (2026-12-04) |
 | `is_active_anywhere` | BOOLEAN | `store_count_active > 0` |
 | `stores_selling_28d` | INTEGER | Peak stores selling it on any single day in the last 28. This is the sales-side answer to "where is it available" |
-| `current_price` | FLOAT | Most common price among current active store rows |
+| `current_price` | FLOAT | Most common price among current active store rows. ⚠️ Brink master, lags what stores ring: Try 2 Combo 642361973 reads $12.99 here vs $13.29 rung at 94 stores (2026-12-08). Use `claude.item_price_history` for any price |
 | `price_min`, `price_max` | FLOAT | Across current active store rows |
 | `price_variant_count` | INTEGER | Distinct current prices. >1 on 28 ids (2026-12-04; 16 on 2026-09-14). ⚠️ Counted over current rows only, across *all* rows including the legacy extract, 1,352 ids carry more than one price (2026-09-14), so do not read a small count as "prices never vary" |
 | `plu` | STRING | From a current row |

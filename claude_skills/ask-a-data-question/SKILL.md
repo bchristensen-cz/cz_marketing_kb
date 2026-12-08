@@ -426,6 +426,7 @@ apply — open them **before** writing SQL, not after a wrong number:
 | Per-customer values (LTV, frequency, win-back lists) | `sales-ops-orders/references/customer_attribute.md` |
 | Discounts, promotions, offers, employee meals, "what did we give away" | `sales-ops-orders/references/discounts.md` |
 | An item itself (launch date, status), or **any menu-price question** (what it costs, cost on a date, when the price changed) | `sales-ops-orders/references/items.md` → `claude.item_price_history` |
+| What a soup / sandwich / salad / bowl is worth **inside a Try 2 Combo** | `sales-ops-orders/references/items.md` → `claude.try2_component_price` (allocated value, not a rung price) |
 | How people pay | `sales-ops-orders/references/payment_tender.md` |
 | Guest orders, identity coverage | `sales-ops-orders/references/identity.md` |
 | Hour-of-day, daypart, anything joined to Braze on time, a column-name error | `sales-ops-orders/references/schema_changes.md` |

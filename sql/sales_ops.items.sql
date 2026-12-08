@@ -82,7 +82,9 @@ ol.business_date
 , count(distinct ol.item_size) as size_variants
 , sum(if(ol.line_item_type = 'modifier' and ol.item_type = 'Other'
 	and ol.rev_center_name in ('Bowls','Salads','Sandwiches','Soups','Kids Meals','Bottled Beverages','Foutain Beverages')
-	, ol.qty, 0)) as units_combo_modifier  -- '2026-11-04' LAST: the insert is positional and the column was added by alter table. modifiers re-parented to a priced combo component (D-051): line item_type 'Other', item-level type Entree/Beverage/Kids Meal Item. Category units = units - units_combo_modifier
+	, ol.qty, 0)) as units_combo_modifier  -- '2026-11-04' the insert is positional and the column was added by alter table. modifiers re-parented to a priced combo component (D-051): line item_type 'Other', item-level type Entree/Beverage/Kids Meal Item. Category units = units - units_combo_modifier
+, sum(if(ol.parent_rev_center_name = 'Try 2 Combo', ol.qty, 0)) as units_try2  -- '2026-12-08' LAST two, added by alter table: units / allocated gross inside a Try 2 Combo, so items can price standalone and in-combo apart
+, sum(if(ol.parent_rev_center_name = 'Try 2 Combo', ol.item_gross_sales, 0)) as gross_sales_try2
 from `marketing-data-442316`.sales_ops.order_lines ol
 where 1=1
 and ol.business_date >= start_date
@@ -364,6 +366,8 @@ d.item_id
 , max(if(d.business_date >= date_sub(run_date, interval 28 day), d.stores_selling, 0)) as stores_selling_28d
 , sum(if(d.business_date >= date_sub(run_date, interval 90 day), d.units, 0)) as units_90d
 , sum(if(d.business_date >= date_sub(run_date, interval 90 day), d.gross_sales, 0)) as gross_sales_90d
+, sum(if(d.business_date >= date_sub(run_date, interval 90 day), d.units_try2, 0)) as units_try2_90d
+, sum(if(d.business_date >= date_sub(run_date, interval 90 day), d.gross_sales_try2, 0)) as gross_sales_try2_90d
 , sum(if(d.business_date >= date_sub(run_date, interval 365 day), d.units, 0)) as units_365d
 , sum(if(d.business_date >= date_sub(run_date, interval 365 day), d.gross_sales, 0)) as gross_sales_365d
 from `marketing-data-442316`.sales_ops.item_daily d
@@ -427,7 +431,9 @@ r.item_id
 , coalesce(t.gross_sales_28d, 0) as gross_sales_28d
 , coalesce(t.units_365d, 0) as units_365d
 , coalesce(t.gross_sales_365d, 0) as gross_sales_365d
-, round(safe_divide(t.gross_sales_90d, nullif(t.units_90d, 0)), 4) as avg_unit_price_90d
+, round(safe_divide(t.gross_sales_90d - t.gross_sales_try2_90d, nullif(t.units_90d - t.units_try2_90d, 0)), 4) as avg_unit_price_90d  -- '2026-12-08' outside Try 2 only (was blended with the combo allocation); NULL for Try 2 headers
+, round(safe_divide(t.gross_sales_try2_90d, nullif(t.units_try2_90d, 0)), 4) as try2_avg_value_90d  -- '2026-12-08' allocated value per unit inside a Try 2; NULL when never in one in 90d. Weekly detail: sales_ops.try2_component_price
+, coalesce(t.units_try2_90d, 0) as units_try2_90d
 
 -- line-type and catering profile
 , case

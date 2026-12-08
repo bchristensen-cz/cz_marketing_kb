@@ -82,6 +82,7 @@ Fee, tip and gift-card lines **are** real Brink items and are kept. They show up
 | `lines_in_combo` | INTEGER | Lines whose `parent_rev_center_name` is `Try 2 Combo` |
 | `name_variants` | INTEGER | Distinct `item_name` values seen that day for the id. >1 means the same id was ringing under two names across stores |
 | `size_variants` | INTEGER | Same, for `item_size` |
+| `units_try2`, `gross_sales_try2` | FLOAT | Added 2026-12-08, backfilled full history. `qty` / `item_gross_sales` on lines whose `parent_rev_center_name` is `Try 2 Combo`; gross is the order build's allocated value (components ring $0 in Brink). Ties to `order_lines` exactly (2026-11-09 to 12-06: 2,056,921 units / $7,223,085.90). `units - units_try2` = units sold outside a Try 2 |
 | `units_combo_modifier` | FLOAT | Added 2026-11-04 (D-053). `qty` on `modifier` lines typed `Other` whose `rev_center_name` maps to Entree / Kids Meals / Beverage, i.e. modifiers re-parented to a priced combo component. Subtract it from `units` before any rollup by `items.item_type`; those units belong to `Other` |
 
 ## Tie-out

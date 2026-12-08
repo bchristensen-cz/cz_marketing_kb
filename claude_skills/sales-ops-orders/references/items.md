@@ -14,7 +14,8 @@ exists and every session gets the same answer from it. One row per Brink `item_i
 
 | Need | Column |
 |---|---|
-| Resolve a name to the real SKU | `item_id`, `item_name`, `item_size`, `avg_unit_price_90d` |
+| Resolve a name to the real SKU | `item_id`, `item_name`, `item_size`, `avg_unit_price_90d` (outside Try 2) |
+| What it earns inside a Try 2 | `try2_avg_value_90d`, `units_try2_90d` (weekly detail: `claude.try2_component_price`) |
 | Is it still on the menu | `item_status` (`selling` / `dormant` / `discontinued` / `never_sold`), `stores_selling_28d` |
 | When did it launch | `launch_date` (chain rollout) vs `first_sold_date` (first sale anywhere) |
 | Price | **Not here: use `claude.item_price_history`** (section below). `current_price` / `price_min` / `price_max` come from the Brink master and lag what stores ring |
@@ -74,7 +75,7 @@ Do **not** answer price from any of these:
 |---|---|
 | `items.current_price`, `order_lines.price`, `brink.brinkItems.Price` | The Brink master, today only, and stale. Of the In-Store prices rung in the week ending 2026-11-29, only 3,226 of 7,002 matched it (none below, 3,763 above); online, 19,276 of 60,441 Pulse lines. Fountain Bev rings $3.19 at 94 stores since 2026-01-19, the master says $2.99 |
 | `item_gross_sales / qty` | `qty` is gross ÷ master price, so it reconstructs the master price by construction (see `item_questions.md`) |
-| `avg_unit_price_90d` | A blended average across sizes, channels, combos and modifiers. Fine for spotting a wrong SKU pick, never a menu price |
+| `avg_unit_price_90d` | Gross per unit outside a Try 2 (since 2026-12-08), still blended across channels, catering boxes and modifier lines. Fine for spotting a wrong SKU pick, never a menu price |
 
 Rules:
 

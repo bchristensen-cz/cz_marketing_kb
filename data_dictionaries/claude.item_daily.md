@@ -48,6 +48,7 @@ validation step uses:
 | `orders` | Distinct `brink_order_id` **within the day**. Summing across days is exact for orders (an order cannot span days) and an upper bound for customers |
 | `stores_selling` | What `launch_date` is derived from |
 | `lines_as_item`, `lines_as_modifier`, `lines_in_combo` | The sale-shape split without re-reading `order_lines` |
+| `units_try2`, `gross_sales_try2` | Units and allocated gross inside a Try 2 Combo (added 2026-12-08). Outside-combo price = `(gross_sales - gross_sales_try2) / (units - units_try2)` |
 | `units_combo_modifier` | Units on modifiers re-parented to a priced combo component. Subtract from `units` for any `item_type` rollup (added 2026-11-04) |
 
 Stores 1111 / 999 and `discount` / `promotion` / `surcharge` lines are already excluded in

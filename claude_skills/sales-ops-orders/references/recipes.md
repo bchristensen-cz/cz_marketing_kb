@@ -163,6 +163,8 @@ limit 25
 
 > **Changed 2026-11-25:** digital Try 2 entrées are now priced `item` lines (the header's price is split across them by item price, header set to $0). They have `composite_item_id` NULL and `parent_rev_center_name = 'Try 2 Combo'`, so the standalone test must also exclude that parent, as below. The zero-priced slot now holds only Mixed Soup flavor picks (POS since 2026-11-04, digital since 2026-12-01).
 
+> **"In a Try 2" is `parent_rev_center_name = 'Try 2 Combo'`, never `parent_item_grp_name like 'Try 2 Combo%'`.** They agree on almost every line, but `parent_item_grp_name` is NULL on combos with no composition, so the `like` misses them (week of 2026-11-30: 548,164 lines on both, 5 more on `parent_rev_center_name` only). Measured 2026-12-08.
+
 An entrée appears in `order_lines` in **three** distinct shapes. Getting these wrong is the single easiest way to produce a confidently wrong item number — see the taxonomy note below.
 
 ```sql

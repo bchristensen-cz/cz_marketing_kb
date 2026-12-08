@@ -25,6 +25,13 @@ with nothing dropped, renamed or filtered. 3,249 rows = 3,249 in the parent (ver
 as Brink adds ids). The parent rebuilds daily at 13:30 UTC (06:30 MST / 07:30 MDT).
 No partition column; full scans are fine. Filter the partition on the table you join it to.
 
+Columns readers most often miss because they live only in the parent dictionary:
+`has_ever_sold`, `first_sold_date`, `is_active_anywhere`, `avg_unit_price_90d` (outside a
+Try 2), `try2_avg_value_90d` and `units_try2_90d` (inside a Try 2, added 2026-12-08).
+**Filter on `has_ever_sold`, not `is_active_anywhere`**: an item can be Active at 97 stores
+and never have sold. `current_price` is not the menu price; read `claude.item_price_history`
+(`is_active`) for that.
+
 ## Three things to know
 
 1. **`item_name` is still not a product key.** Resolve to `item_id` first. Several ids share

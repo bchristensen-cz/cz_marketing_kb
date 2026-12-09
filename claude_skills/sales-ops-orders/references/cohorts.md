@@ -52,8 +52,8 @@ number is real.
 > flowing to `claude.order_customer` via `order_sequence`) keys `mapped_cust_id` on the order email,
 > so a returning guest, and an account holder who checks out as a guest, land on the same
 > `mapped_cust_id`. Measured 2026-12-09 over 2026-09-28 -> 2026-12-06 (digital order sources,
-> catering excluded, stores 1111/999 excluded): **49% of guest orders are repeat orders**
-> (`customer_order_count > 1`), not the ~7% of July. The two boxes below describe the
+> catering excluded, stores 1111/999 excluded): **52% of guest orders are repeat orders**
+> (32,245 of 61,508 with `customer_order_count > 1`), not the ~7% of July. The two boxes below describe the
 > pre-2026-09-08 build: their "structurally incapable" and "unanswerable from the marts" claims
 > no longer hold. What still holds: split every cohort on whether the first order was a guest
 > order, because guests behave differently. Reference figures (first orders 2026-09-01 -> 10-08,
@@ -62,12 +62,19 @@ number is real.
 > `guest_status` is a lifetime label (rewritten when a guest converts), so it cannot say what
 > the customer was at order time.
 >
-> **Guest checkout re-routes lapsed customers, it does not add them** (measured 2026-12-09,
+> **Guest checkout has not measurably increased lapsed-customer returns** (measured 2026-12-09,
 > comp stores, person orders, catering excluded). 180+ day reactivations as a share of orders:
 > H1 -> Sep-Nov rose **+0.94 pts in 2025** (7.26% -> 8.19%, no guest checkout) and **+0.97 pts
-> in 2026** (8.29% -> 9.26%): the same seasonal rise. When web guest checkout launched, signed-in
-> reactivations fell from 16,771 (Jun) to 13,112 (Jul) while guest added 2,951, total flat.
-> Guest is 17% of reactivations Sep-Nov 2026. Do not quote guest reactivations as incremental.
+> in 2026** (8.29% -> 9.26%): the same seasonal rise; a seasonal counterfactual puts at most a few
+> hundred of Sep-Nov's 10,188 guest reactivations as incremental. Non-guest reactivations (all
+> channels, not only signed-in digital) fell from 16,771 (Jun) to 13,112 (Jul) as guest added 2,951,
+> so the total held near 16,000 where 2025 went +8% Jun -> Jul. Guest is 17% of reactivations
+> Sep-Nov 2026. Do not quote guest reactivations as incremental; proving substitution needs a holdout.
+> **Caveats:** (1) `order_sequence` starts 2023-03, so 365+ day gaps keep growing as history
+> lengthens and inflate every reactivation YoY (comp 365+ day reactivations +34% YoY vs +10.7% for
+> 180-364 day gaps); test on 180-364 day gaps when comparing years. (2) Identity is email-keyed, so
+> a lapsed member who checks out with a new email reads as new, not reactivated: this biases
+> reactivation tests toward "no lift".
 
 > **🚨 (Pre-2026-09-08 build) Guest checkout manufactures first-time customers — this distorts every cohort and
 > new-customer count** (measured 2026-08-13). **17,887 of July's 19,273 guest orders (92.8%)

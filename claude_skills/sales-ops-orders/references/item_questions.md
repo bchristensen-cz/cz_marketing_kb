@@ -5,6 +5,8 @@
 
 ### 4. Try 2 Combos — ask whenever the question involves soups, sandwiches, or salads
 
+> **Order-level menu mix is a different rule and needs no question (D-070):** when categories sit side by side with Try 2, count meals, not components. Anything inside a Try 2 counts only as Try 2; soups, salads and sandwiches count only on their own. Recipe: `recipes.md`, "Order mix by meal". The question below is for item-level counts.
+
 Any question naming a soup, sandwich, or salad (or the `Soups` / `Sandwiches` / `Salads` revenue centers, or `item_type = 'Entree'`) must confirm: **does the user want only items sold standalone, or also the ones bundled inside a Try 2 Combo?**
 
 This is not a rounding difference. For Ultimate Grilled Cheese, 2026-05-03 → 2026-06-27: **24,125 standalone vs 85,084 inside combos** — combos are ~78% of units. Answering the wrong one is off by 4x. See the combo line taxonomy below for the exact SQL, and **present the split** rather than a single blended number whenever combos are included.

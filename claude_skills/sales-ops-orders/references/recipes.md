@@ -332,6 +332,43 @@ count(distinct if(ol.line_item_type = 'item'
 
 State the denominator (all orders vs orders with at least one entrée) and the catering scope.
 
+#### Order mix by meal — count meals, not components (ledger D-070, steward rule 2026-12-09)
+
+When orders are split into menu categories shown side by side ("share of orders with a Try 2 /
+a soup / a salad…"), **each line may land in one row only.** Anything inside a Try 2 counts
+toward Try 2 and nowhere else; a soup, salad or sandwich counts only when it was bought on its
+own. The presence filter above is the right tool for a single yes/no question ("did the order
+contain a salad at all?"); it is the wrong tool for a mix, because a soup inside a Try 2 then
+lands in both the Soups row and the Try 2 row.
+
+Observed 2026-12-09 in the guest-checkout readout: a presence-style Soups row read **62.6%
+guest vs 57.6% signed in** and ranked above Try 2 (55%). Counted as meals it is **23.9% vs
+20.3%** soup on its own, and bowls (33%) had been left off entirely. Two audits passed the
+first version because both re-derived the same overlapping definition: they checked the
+arithmetic, not whether the rows were separate purchases.
+
+```sql
+-- per order; left join from order_customer so orders with no matching line stay in the denominator
+, max(if(ol.parent_rev_center_name = 'Try 2 Combo', 1, 0)) as try2
+, max(if(ol.line_item_type = 'item' and ol.parent_rev_center_name = ol.rev_center_name and ol.rev_center_name = 'Bowls', 1, 0)) as bowl
+, max(if(ol.line_item_type = 'item' and ol.parent_rev_center_name = ol.rev_center_name and ol.rev_center_name = 'Soups', 1, 0)) as soup_alone
+, max(if(ol.line_item_type = 'item' and ol.parent_rev_center_name = ol.rev_center_name and ol.rev_center_name = 'Sandwiches', 1, 0)) as sandwich_alone
+, max(if(ol.line_item_type = 'item' and ol.parent_rev_center_name = ol.rev_center_name and ol.rev_center_name = 'Salads', 1, 0)) as salad_alone
+, max(if(ol.line_item_type = 'item' and ol.parent_rev_center_name = ol.rev_center_name and ol.rev_center_name = 'Kids Meals', 1, 0)) as kids_meal
+-- add-ons the same way: 'Foutain Beverages' (sic), 'Desserts', 'Bottled Beverages', 'Sides/Misc Items'
+-- keep the discount/promotion exclusions on item_type and rev_center_name
+```
+
+- **Meals:** Try 2, bowl, kids meal, soup / salad / sandwich on its own. **Add-ons:** fountain
+  drink, dessert, bottled drink, side. Label the standalone rows "on its own" so nobody reads
+  them as total soup demand.
+- **What goes into a Try 2** (soup vs salad vs sandwich slots) is a separate breakdown with its
+  own denominator (Try 2 orders), labelled as such, never rows beside Try 2.
+- **Rows may still co-occur** on one order (a Try 2 plus a soup on its own is two purchases), so
+  the rows need not sum to 100%. What is forbidden is one *line* feeding two rows.
+- **Check before shipping any category chart:** every line maps to at most one row. If a line
+  can satisfy two row filters, the rows overlap and the chart double counts.
+
 #### Equivalent formulation without `line_item_type` (verified 2026-07-30)
 
 `line_item_type` is a POS-internal concept — **"item" vs "modifier" means nothing to a

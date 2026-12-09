@@ -89,7 +89,16 @@ _Active - 44,689 rows, 0.00 GB, 3 columns, table._ Nested custom attribute feed 
 
 | Field | Description |
 |---|---|
+| `sessionM_userid` | SessionM `user_id` for the member (`max(user_id)` across the member's point transactions). Added to the payload 2026-12-08. |
 | `sm_loyalty_data` | Nested loyalty object: current_points, cz_dollars, points_to_next_level, tier (e.g., Silver), visa_card_value. |
+
+**Build rules (from the steward's rebuild on 2026-12-08, `create or replace table braze.cat_points_update`):**
+- Population: SessionM users with an open membership (`exited_at is null`) in the catering tier system `tier_system_id = '1D7B47AB-E3FE-4E62-916F-01973964B662'` on `sessionM.tier_member_history`, mapped to a Cafe Zupas id through `sessionM.external_user_mappings` with `external_user_id_type = 'cafezupas'` (`external_id` = that `external_user_id`).
+- `current_points` = `sum(point_modification)` over the member's `sessionM.user_point_transactions`.
+- `tier`: Diamond at >= 7,500 points, Gold at >= 2,000, else Silver; `points_to_next_level` = distance to the next threshold (0 for Diamond).
+- `visa_card_value` = `ceil(points * 0.05)` for Gold, `ceil(points * 0.10)` for Diamond, 0 for Silver.
+- `cz_dollars` = `staging.cat_cz_dollars.curbalance` for `BusinessDate = current_date('America/Denver') - 1`, 0 when missing.
+- The table is fully replaced each build and `UPDATED_AT` is the build time for every row, not the time a member's value changed.
 
 ### `indiv_points_update`
 

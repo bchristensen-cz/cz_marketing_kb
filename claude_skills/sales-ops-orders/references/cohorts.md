@@ -47,7 +47,29 @@ number is real.
 > measurement.** Two plausible mechanisms were available here (unfinished window, changed mix)
 > and the obvious one was not the operative one. An equal-exposure split settles it cheaply.
 
-> **🚨 Guest checkout manufactures first-time customers — this distorts every cohort and
+> **✅ SUPERSEDED 2026-12-09: guest orders now link to the person, so guest repeat rates ARE
+> measurable.** The email-based identity rework (`sales_ops.cust_map` v2, deployed 2026-09-08 and
+> flowing to `claude.order_customer` via `order_sequence`) keys `mapped_cust_id` on the order email,
+> so a returning guest, and an account holder who checks out as a guest, land on the same
+> `mapped_cust_id`. Measured 2026-12-09 over 2026-09-28 -> 2026-12-06 (digital order sources,
+> catering excluded, stores 1111/999 excluded): **49% of guest orders are repeat orders**
+> (`customer_order_count > 1`), not the ~7% of July. The two boxes below describe the
+> pre-2026-09-08 build: their "structurally incapable" and "unanswerable from the marts" claims
+> no longer hold. What still holds: split every cohort on whether the first order was a guest
+> order, because guests behave differently. Reference figures (first orders 2026-09-01 -> 10-08,
+> 60-day repeat): **guest 20.2%** (n=15,363; 14.9% at 30 days) vs signed-in web 28%, app 42%,
+> in-store scan 45%. Only 6% of new guest customers later ordered signed in or scanned.
+> `guest_status` is a lifetime label (rewritten when a guest converts), so it cannot say what
+> the customer was at order time.
+>
+> **Guest checkout re-routes lapsed customers, it does not add them** (measured 2026-12-09,
+> comp stores, person orders, catering excluded). 180+ day reactivations as a share of orders:
+> H1 -> Sep-Nov rose **+0.94 pts in 2025** (7.26% -> 8.19%, no guest checkout) and **+0.97 pts
+> in 2026** (8.29% -> 9.26%): the same seasonal rise. When web guest checkout launched, signed-in
+> reactivations fell from 16,771 (Jun) to 13,112 (Jul) while guest added 2,951, total flat.
+> Guest is 17% of reactivations Sep-Nov 2026. Do not quote guest reactivations as incremental.
+
+> **🚨 (Pre-2026-09-08 build) Guest checkout manufactures first-time customers — this distorts every cohort and
 > new-customer count** (measured 2026-08-13). **17,887 of July's 19,273 guest orders (92.8%)
 > carry `customer_order_count = 1`.** A guest order generally creates a fresh `mapped_cust_id`,
 > so nearly every one presents as a brand-new customer, and a customer id that exists for a

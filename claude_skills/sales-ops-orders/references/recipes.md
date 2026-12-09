@@ -188,6 +188,48 @@ group by 1, 2
 order by 1, 2
 ```
 
+**Sales units and production units for an item (D-068, D-069, verified 2026-12-09):**
+
+The standard item-units query. Sales units count only lines where the item was sold (standalone or priced Try 2 component); production units add every `$0` line where the item went out inside something else. Keep `line_shape` in the output so a planner can weight it.
+
+```sql
+select
+ol.item_id
+, ol.item_name
+, ol.item_size
+, case
+	when oc.revenue_category = 'Catering' then 'catering'
+	when oc.revenue_category = 'Fundraiser' and oc.order_source is null then 'in-store'
+	when oc.revenue_category = 'Fundraiser' then 'takeout'
+	when oc.destination = 'To Stay' then 'in-store'
+	else 'takeout'
+  end as channel
+, case
+	when ol.line_item_type = 'item' and (ol.composite_item_id is not null or ifnull(ol.parent_rev_center_name, '') = 'Try 2 Combo') then 'sold: Try 2 component'
+	when ol.line_item_type = 'item' then 'sold: standalone'
+	else concat('inside: ', ifnull(ol.parent_item_grp_name, ol.parent_rev_center_name))
+  end as line_shape
+, sum(case when ol.line_item_type = 'item' then ol.qty else 0 end) as sales_units
+, sum(ol.qty) as production_units
+from `marketing-data-442316`.claude.order_lines ol
+	join `marketing-data-442316`.claude.order_customer oc
+	on oc.brink_order_id = ol.brink_order_id
+	and oc.business_date = ol.business_date
+where 1=1
+and ol.business_date between @start and @end
+and oc.business_date between @start and @end
+and ol.store_id not in (1111, 999)
+and ol.item_id in (@item_ids)
+group by 1, 2, 3, 4, 5
+order by 1, 3, 4, 7 desc
+```
+
+Half Tomato Basil Soup (642360748), 2026-11-30 to 12-05: **16,063 sales units** (in-store 6,942, takeout 9,121, catering 0) vs **18,038 production units** (+12.3%): 1,565 in catering boxes, packages and trays, 405 across Try 2 slots, Mixed Soup flavors and other soups' modifiers, 5 trays on takeout orders.
+
+- **Filter by `item_id`, not name.** Each size is its own id; Kids Tomato Basil is 642361964.
+- **Production units are unweighted.** A Mixed Soup flavor line is half a portion and a 15-count tray line may stand for many servings, but each counts as its `qty`. Apply portion weights per `line_shape` outside this query until a weight table exists.
+- Do not drop the production column to make a sales number; drop shapes instead (`sales_units` already does).
+
 ### Combo line taxonomy — the three shapes (steward finding 2026-07-28)
 
 > **Since 2026-11-25** the third shape is gone for digital Try 2: those entrées are `item` lines carrying their share of the combo price, `composite_item_id` NULL, parent `Try 2 Combo`. History was restated at the next 5am reload. The table below describes the build before that date.

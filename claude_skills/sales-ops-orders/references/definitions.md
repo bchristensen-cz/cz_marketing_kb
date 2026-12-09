@@ -30,6 +30,22 @@ Do not guess these, and do not rebuild the channel rollup yourself. Live values 
 - Never rebuild this from `destination`; read `revenue_category`.
 - **In-store vs takeout within Fundraiser (D-066, 2026-12-09):** `case when oc.order_source is null then 'in-store' else 'takeout' end`. A register order is in-store; any digital or kiosk source is takeout. Use this instead of splitting Fundraiser by another channel's share.
 
+### Channel: catering / in-store / takeout (D-069, 2026-12-09)
+
+Three buckets, tested in this order on `order_customer` (`order_lines` has no `destination`; join on `brink_order_id` + `business_date`):
+
+```sql
+, case
+	when oc.revenue_category = 'Catering' then 'catering'
+	when oc.revenue_category = 'Fundraiser' and oc.order_source is null then 'in-store'
+	when oc.revenue_category = 'Fundraiser' then 'takeout'
+	when oc.destination = 'To Stay' then 'in-store'
+	else 'takeout'
+  end as channel
+```
+
+Catering goes first because a few catering orders carry `To Stay` (9 in the week of 2026-11-30). Drive-thru, delivery and third party all land in takeout; use the drive-thru list below when that cut is wanted.
+
 ### "Drive-thru" = four `destination` values (steward definition 2026-10-30, cz-dashboard Platform panel)
 
 `revenue_category` has no drive-thru bucket, so a drive-thru question is the one case where `destination` is the right column. Use exactly this list, on `order_customer` (or joined to it), with catering excluded as usual:

@@ -56,7 +56,9 @@ The fiscal year ends on the **last Sunday of December** and begins the Monday af
 The business week and the fiscal week are the same Mon–Sun bucket, labelled by its Sunday.
 `last_day(oc.business_date, week(monday))` inline and `dd.week_ending` via a join return the
 same date, so pick whichever is cheaper for the query (inline on the fact table when you
-don't need other `date_dim` columns). Trading is still Mon–Sat — per-trading-day averages
+don't need other `date_dim` columns). **Every store in every market is closed Sunday, no
+exceptions (D-067, 2026-12-09)**: there is no per-market trading calendar, so never infer
+closed weekdays from missing sales. Trading is still Mon–Sat — per-trading-day averages
 divide by 6 — and the ~4 stray Sunday lines chain-wide sit in the week that contains them.
 
 Before 2026-09-09 a second convention existed: the steward Saturday label,

@@ -48,7 +48,9 @@ store count.
 - **`count(*)` is not "how many stores do we have."** 99 rows includes corporate and two
   kiosks, plus stores that haven't opened yet (`store_open_date` is NULL on several live
   and pre-opening rows). For trading stores, count distinct `store_id` on
-  `order_customer` over the window in question.
+  `order_customer` over the window in question. **Daily trading stores by market (D-065,
+  2026-12-09)** = `count(distinct oc.store_id)` on `claude.order_customer` per
+  `business_date`, joined here for `market`; never from `order_lines`.
 - **Store 1111 is absent** — it isn't in the parent table either. Convenient, but keep
   the explicit `store_id <> 1111` filter on the fact table: a `left join` still lets it
   through with a NULL market. See the note on `claude.order_customer` below.

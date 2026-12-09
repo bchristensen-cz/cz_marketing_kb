@@ -41,7 +41,8 @@ and never have sold. `current_price` is not the menu price; read `claude.item_pr
    stores it ever reached. A product sold at a handful of stores since March that crossed 25%
    last week shows a `launch_date` of last week. Always show `first_sold_date` beside it. On
    2026-10-26 the 28-day new-item list held five Box sandwiches with `first_sold_date` in
-   March for exactly this reason.
+   March for exactly this reason. There is no per-market launch date (D-064, 2026-12-09); a
+   forecast that needs one applies this same 25% rule within the market.
 3. **Join only to sellable lines.** `order_lines.item_id` is a DiscountId / PromotionId /
    SurchargeId on `discount` / `promotion` / `surcharge` lines, not an item id. Join on
    `line_item_type in ('item', 'modifier', 'fee', 'tip', 'gift_card')`.

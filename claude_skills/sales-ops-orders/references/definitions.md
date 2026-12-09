@@ -28,6 +28,7 @@ Do not guess these, and do not rebuild the channel rollup yourself. Live values 
 - **A Pulse feed stall drops the flag.** Orders missing from `pulse.orders` (e.g. the 2026-09-15 outage, `incidents_and_gaps.md`) fall back to their destination channel, normally Digital.
 - **Still no event calendar.** The flag marks the order, not the event; fundraiser nights are still inferred from order volume.
 - Never rebuild this from `destination`; read `revenue_category`.
+- **In-store vs takeout within Fundraiser (D-066, 2026-12-09):** `case when oc.order_source is null then 'in-store' else 'takeout' end`. A register order is in-store; any digital or kiosk source is takeout. Use this instead of splitting Fundraiser by another channel's share.
 
 ### "Drive-thru" = four `destination` values (steward definition 2026-10-30, cz-dashboard Platform panel)
 

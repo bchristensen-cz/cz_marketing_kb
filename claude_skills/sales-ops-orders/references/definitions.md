@@ -46,6 +46,8 @@ Three buckets, tested in this order on `order_customer` (`order_lines` has no `d
 
 Catering goes first because a few catering orders carry `To Stay` (9 in the week of 2026-11-30). Drive-thru, delivery and third party all land in takeout; use the drive-thru list below when that cut is wanted.
 
+When third party and CZ Delivery must show on their own rows, put them ahead of the D-069 chain (steward's shape, 2026-12-10): `when oc.revenue_category = 'Third_Party' then 'third-party' when oc.destination = 'CZ Delivery' then 'delivery'`, then the Fundraiser / `To Stay` / else-takeout tests unchanged. Test `revenue_category`, not a hand-typed list of delivery-partner `destination` values plus `order_source = 'Checkmate'`.
+
 ### "Drive-thru" = four `destination` values (steward definition 2026-10-30, cz-dashboard Platform panel)
 
 `revenue_category` has no drive-thru bucket, so a drive-thru question is the one case where `destination` is the right column. Use exactly this list, on `order_customer` (or joined to it), with catering excluded as usual:

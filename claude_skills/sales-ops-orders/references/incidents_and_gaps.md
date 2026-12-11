@@ -1,6 +1,6 @@
 # Live incidents, stale-mart checks and known mart gaps
 
-> Part of the `sales-ops-orders` skill. Read `../SKILL.md` first; this file is loaded on demand. **Read it when:** any customer-, guest-, `order_source`- or app-level figure dated 2026-09-15 or later; any item question (check `order_lines` staleness first); a question needs an order-placement timestamp; a date filter seems to be "in the way"; a store-ops question (food cost, labor %, store scorecard, prep / waste) or any `legacy_web_systems` table.
+> Part of the `sales-ops-orders` skill. Read `../SKILL.md` first; this file is loaded on demand. **Read it when:** a `claude.*` view cannot answer (gap log at the bottom); any customer-, guest-, `order_source`- or app-level figure dated 2026-09-15 or later; any item question (check `order_lines` staleness first); a question needs an order-placement timestamp; a date filter seems to be "in the way"; a store-ops question (food cost, labor %, store scorecard, prep / waste) or any `legacy_web_systems` table.
 > Content moved verbatim from `SKILL.md` on 2026-10-07 (progressive-disclosure restructure); the rules and dates inside are unchanged.
 
 ### 🚨 LIVE 2026-09-18: `pulse.orders` stopped loading 2026-09-15 05:51 MT — digital identity, `order_source` and `is_guest_order` are blank on every order since (found 2026-09-18 12:50 MT)
@@ -78,3 +78,10 @@ The `bo.id` predicate is live and so is the `LIMIT`. It still reads the entire t
 **The detection signal is a cost that doesn't move when the filter moves.** All 20 of these billed 11.2 GiB whether the id predicate was live or commented, and across twelve different order ids. Identical `total_bytes_billed` across different literals proves the literal is pruning nothing.
 
 > **🧰 Harness note for whoever runs the query-log review — do not analyse query text with whitespace collapsed.** This finding was first written up as "the `--` comment swallowed the `bo.id` predicate and the `LIMIT` too," which is **false and was retracted the next morning**. The cause was the review's own SQL: `substr(regexp_replace(query, r'\s+', ' '), 1, 700)` flattens the six-line query onto one line, after which a leading `--` genuinely *appears* to comment out everything following it. Line structure is load-bearing whenever a `--` is present. Inspect with `split(query, '\n')` before drawing any conclusion about what a comment covers — and note that the wrong version was self-consistent with the byte counts, so plausibility was no protection.
+
+## Report gaps in `claude.*` - the steward wants them (moved from `SKILL.md` 2026-12-11)
+
+Brent's standing ask (2026-09-14): **if a `claude.*` view cannot answer something, say so in the answer.** What blocks one session blocks the next, and he would rather fill the gap than have sessions quietly route around it. Report it even when you found a workable fallback. Log known ones here as they are found:
+
+| Gap | Hit on | Fallback used |
+|---|---|---|

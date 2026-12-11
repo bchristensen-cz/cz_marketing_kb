@@ -92,7 +92,9 @@ def grade(case, text, max_bytes):
 
 def run_case(case, kb, args):
     cmd = [shutil.which("claude"), "-p", "--output-format", "json", "--allowedTools", "Read,Grep,Glob",
-           "--strict-mcp-config", "--setting-sources", "user"]
+           "--strict-mcp-config", "--setting-sources", "user",
+           # user hooks (e.g. a Stop hook that forces an extra turn) replace the graded answer; 3/49 on 2026-12-11
+           "--settings", '{"disableAllHooks": true}']
     if args.model:
         cmd += ["--model", args.model]
     # drop CLAUDE*/ANTHROPIC* vars so a run launched from inside a Claude session uses the CLI's own login

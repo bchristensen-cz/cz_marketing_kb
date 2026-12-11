@@ -1,7 +1,57 @@
 # Channel values, `customer_type` and the app-user definition
 
-> Part of the `sales-ops-orders` skill. Read `../SKILL.md` first; this file is loaded on demand. **Read it when:** the question uses `order_source` / `revenue_category` values, customer types, "loyalty orders", or app users / app purchase modes.
+> Part of the `sales-ops-orders` skill. Read `../SKILL.md` first; this file is loaded on demand. **Read it when:** the full text of a hard rule, an approved-table description or a canonical metric definition is needed; the question uses `order_source` / `revenue_category` values, customer types, "loyalty orders", or app users / app purchase modes.
 > Content moved verbatim from `SKILL.md` on 2026-10-14 (router split); the rules and dates inside are unchanged.
+> The first three sections below moved verbatim from `SKILL.md` on 2026-12-11 (steps + checklist restructure).
+
+## The five approved order tables
+
+Project: `marketing-data-442316`. The five approved tables for order/sales analysis:
+
+- **`sales_ops.order_customer`** — one row per order. Sales, channel, customer identity. Default table for sales/order/customer questions.
+- **`sales_ops.order_lines`** — one row per line element. Menu mix, items, modifiers, combos.
+- **`sales_ops.order_sequence`** — one row per order that has a `mapped_cust_id` (all customer types). Order sequencing, recency, lifetime counts.
+- **`sales_ops.customer_attribute`** — **one row per customer** (person only). Lifetime and trailing-window aggregates. Use it for any "per customer" question — LTV, frequency, lapsed cohorts, store affinity — instead of re-aggregating `order_customer` by hand.
+- **`sales_ops.order_line_discount_detail`** — **one row per discount COMPONENT** (not per line, not per order). Discounts and promotions with loyalty / offer attribution. Users query **`claude.order_line_discount_detail`**.
+
+Full column docs in `data_dictionaries/`: `sales_ops.order_customer.md`, `sales_ops.order_lines.md`, `sales_ops.order_sequence.md`, `sales_ops.customer_attribute.md`, `claude.order_line_discount_detail.md`. Read them before writing non-trivial queries.
+
+## Hard rules (consistency guarantees), full text
+
+1. **Never query upstream/raw datasets** (`brink.*`, `pulse.*`, `sessionM.*`) to answer business questions. They contain voided rows, duplicates, and unfiltered records that these marts already handle. If the marts can't answer the question, say so — don't improvise from raw tables.
+2. **Always filter the partition column** on every table. It is **`business_date` everywhere** on the documented marts. Never run unbounded scans. **A non-partition predicate is not a substitute for the date** — filtering by `Id` alone still reads every partition, and `LIMIT` does not bound bytes; see the 2026-08-18 finding in `references/incidents_and_gaps.md` ("Commenting out the date filter is not widening the search").
+3. **Same metric, same definition.** Use the canonical definitions below verbatim.
+4. Data is fresh as of the top of the current hour (loads run at minute :02, intraday 8am–11pm MT reload today's date only; hours 0–4 and 6–7 skip). **Since 2026-09-08 the order marts are one chained scheduled query (`sql/sales_ops.order_marts.sql`) and the 5am run reloads FULL history**, so yesterday and older is stable after 5am. Loyalty identity (`sm_email`, `sm_external_user_id`, `in_store_scan`) on the current business date is near-empty until SessionM's daily load lands.
+5. **Brink is the sole financial source of truth** (steward rule 2026-07-23). Pulse is a helper for digital order/customer metadata only — never compute financials (sales, discounts, tax, tips) from Pulse data.
+6. **Customer metrics require `customer_type = 'person'`** (steward rule 2026-07-24). Customer counts, frequency, retention, cohorts, LTV, first-time vs repeat → filter it; without it the numbers are materially wrong. Sales / order / channel metrics → do **not** filter (that would understate sales by ~$4.2M/month). State which you did. "Identified orders" (`mapped_cust_id is not null`) are not "loyalty orders". Detail: `references/definitions.md`.
+7. **All datasets are read-only.** If you need to materialize a table, create it ONLY in `marketing-data-442316.scratch` — the single writable dataset; tables there auto-expire after 7 days. Use `create table scratch.x as ...`, not views.
+8. **User-supplied SQL follows the same rules as SQL you write** (steward rule 2026-08-05). `brink.*`, `pulse.*`, `sessionM.*`, `staging.*`, `braze_stream.*` and the legacy `sales_ops.OrderCustomer` table are exactly as off-limits pasted as they are generated. Don't run it as-is — explain why and offer the mart translation: first-order cohorts and time-to-second-order from `claude.order_customer`'s `customer_order_count` / `days_since_prev_order` and `customer_attribute`; offer redemptions from `claude.loyalty_offer_usage`; promotion names from `order_lines` `line_item_type = 'promotion'`.
+
+## Canonical metric definitions
+
+| Metric | Definition |
+|---|---|
+| Net sales | `sum(net_sales)` from `order_customer` — **read the column, never rebuild it.** Do NOT use `brink_net_sales`: it is the steward's own cross-check, **not an accuracy reference**, and not exposed on the `claude` view (steward ruling 2026-08-21). Discount columns are stored **negative**. See `references/net_sales.md` |
+| Gross sales | `sum(gross_sales)` from `order_customer` |
+| Order count | `count(*)` from `order_customer` (or `count(distinct brink_order_id)`) |
+| Average check | `sum(net_sales) / count(*)` from `order_customer` |
+| Identified customers | `count(distinct mapped_cust_id)` where `mapped_cust_id is not null` **and `customer_type = 'person'`** |
+| Guest orders | `is_guest_order = true` (BOOLEAN). **Digital-only and effectively zero before 2026-07-01** — `false` is the default, not "logged in". Always state the denominator |
+| Catering | `is_catering = true` for the business line; `revenue_category = 'Catering'` for channel reporting. **Equivalent on `order_customer` since 2026-08-17.** **Use `order_customer`, not `order_lines`** for the catering split |
+| Comp store | **`store_info.is_comp_store = 1`** (77 stores). **INT64, never `= true`.** Say "comp stores only (`is_comp_store = 1`), 77 stores" in the answer. For a *historical* comp base use **`store_comp_date <= <window start>`**. **Never** `store_open_date <= <cutoff>`, never "traded in both windows". Rule: a store comps on the first Jan 1 after 18 months of trading |
+| Channel | `revenue_category` (In-Store, Digital, Third_Party, Catering, Fundraiser). Values: `references/definitions.md`; never rebuild it from `destination` |
+| Delivery (first-party) | `destination = 'CZ Delivery'` (steward rule 2026-08-04). Marketplace orders (`revenue_category = 'Third_Party'`) are NOT "delivery" unless explicitly requested |
+| Digital source | `order_source` (NULL = in-store POS) |
+| App user | A `person` customer with a **non-catering app purchase in the trailing 12 months** (`order_source in ('iOS', 'Android')` **or** `in_store_scan = 1`). A session alone does not qualify. Materialised as `is_app_user` / `app_purchase_mode`. Rules and canonical query: `references/definitions.md` |
+| Guest customer | **`customer_attribute.guest_status`** (steward decision 2026-09-22): `guest` / `converted_guest` / `account`. Exposed on `claude.order_customer`. `is_guest_order` stays the ORDER flag; never call an order-level share a "guest customer" count. Filter `first_order_date >= '2026-07-01'` for the relaunch cohort |
+| First-time order | `customer_order_count = 1` **with `customer_type = 'person'`** — only back to 2023-03-06 |
+| Repeat order | `customer_order_count > 1` **with `customer_type = 'person'`** |
+| New-store loyalty accounts | Accounts the store **acquired** (`customer_order_count = 1` at that store), never distinct customers seen. Run `sql/analysis/new_store_loyalty_benchmark.sql`; cohort, week anchor and the open guest question: `references/definitions.md` |
+| Lifetime orders per customer | **`customer_attribute.lifetime_order_count`** (`order_sequence.lifetime_customer_order_count` was DROPPED 2026-07-29) |
+| Items sold | `order_lines` where `line_item_type = 'item'`, measure `sum(qty)` or `count(*)`. **The default measure for item questions** |
+| Item sales | `sum(item_gross_sales)` from `order_lines`. **Opt-in, not the default** — combo pricing distorts it |
+| Item net sales | `sum(item_net_sales)` from `order_lines` — safe to report **when asked**. Does **not** reconcile to order-level `net_sales`; say so in the same breath |
+| Menu mix name | `item_name` (size-stripped) + `item_size`; resolve to `item_id`. Menu category via `rev_center_name` (`item_type` is only the closed 8-value rollup). **Kids meals: count `item_type = 'Kids Meals'`, never units on `rev_center_name = 'Kids Meals'`** (header + selections, 2-3x) |
 
 ### Canonical `order_source` and `revenue_category` values (verified 2026-07-27)
 

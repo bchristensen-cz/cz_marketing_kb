@@ -23,7 +23,7 @@
 
 ## 🛑 First: which dataset should you query? (updated 2026-08-04 — routed by ROLE, not by access)
 
-**Business questions run on the `claude` dataset — for everyone except the steward.** The `claude` views (`claude.order_customer`, `claude.order_lines`, `claude.loyalty_*`, `claude.store_info`, `claude.order_payment_tender`, `claude.order_line_discount_detail`) are the curated interface layer, and they are the only place a business answer should come from.
+**Business questions run on the `claude` dataset — for everyone except the steward.** The `claude` views (`claude.order_customer`, `claude.order_lines`, `claude.loyalty_*`, `claude.store_info`, `claude.order_payment_tender`, `claude.order_line_discount_detail`, `claude.rev_center_gl`, `claude.doordash_transactions`) are the curated interface layer, and they are the only place a business answer should come from.
 
 | Your role | Query | Notes |
 |---|---|---|

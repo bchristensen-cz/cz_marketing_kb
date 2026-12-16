@@ -183,7 +183,7 @@ _Active - 15,631 rows, 0.00 GB, 3 columns, table._ Custom attribute feed flaggin
 
 ### `cdi_sf_account_attributes` (catering workspace)
 
-_Table built and loaded to Braze once, 2026-12-16: 63,835 profiles accepted by `/users/track` with 0 errors, existing profiles only. No CDI sync reads this table; a refresh means rebuilding it and rerunning `sf_account_attributes.py` (steward's `adhoc_braze_data_update` folder)._ `sf_type` / `sf_industry` = Salesforce `Account.Type` / `Account.Industry` for `cafe_zupas_catering` profiles. 63,835 rows, one per `external_id` (62,287 with a type, 62,211 with an industry). Build: [`sql/braze.cdi_sf_account_attributes.sql`](../../sql/braze.cdi_sf_account_attributes.sql), run by hand: `salesforce_raw` is a single 2026-12-14 snapshot, so values do not follow later Salesforce edits.
+_Table built and loaded to Braze once, 2026-12-16: 63,835 profiles accepted by `/users/track` with 0 errors, existing profiles only. Read back the same day on a random 2,000: 1,993 exist in Braze and all 1,993 hold the right values; 7 no longer exist there. No CDI sync reads this table; a refresh means rebuilding it and rerunning `sf_account_attributes.py` (steward's `adhoc_braze_data_update` folder)._ `sf_type` / `sf_industry` = Salesforce `Account.Type` / `Account.Industry` for `cafe_zupas_catering` profiles. 63,835 rows, one per `external_id` (62,287 with a type, 62,211 with an industry). Build: [`sql/braze.cdi_sf_account_attributes.sql`](../../sql/braze.cdi_sf_account_attributes.sql), run by hand: `salesforce_raw` is a single 2026-12-14 snapshot, so values do not follow later Salesforce edits.
 
 | Column | Type | Description |
 |---|---|---|

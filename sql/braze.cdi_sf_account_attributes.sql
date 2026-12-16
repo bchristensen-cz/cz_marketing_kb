@@ -1,4 +1,4 @@
--- braze cdi, CATERING workspace: sf_type / sf_industry = Salesforce Account.Type / Account.Industry
+-- braze users/track load (no cdi sync), CATERING workspace: sf_type / sf_industry = Salesforce Account.Type / Account.Industry
 -- one row per cafe_zupas_catering profile that matches a Salesforce contact whose account has either field filled
 -- ponytail: one-time build, salesforce_raw is a single snapshot (2026-12-14). schedule this only once that load recurs,
 -- and switch to a merge that moves updated_at on change only, or every run resends every profile

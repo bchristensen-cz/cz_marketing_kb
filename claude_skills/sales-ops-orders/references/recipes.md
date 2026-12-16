@@ -229,6 +229,7 @@ Half Tomato Basil Soup (642360748), 2026-11-30 to 12-05: **16,063 sales units** 
 - **Filter by `item_id`, not name.** Each size is its own id; Kids Tomato Basil is 642361964.
 - **Production units are unweighted.** A Mixed Soup flavor line is half a portion and a 15-count tray line may stand for many servings, but each counts as its `qty`. Apply portion weights per `line_shape` outside this query until a weight table exists.
 - Do not drop the production column to make a sales number; drop shapes instead (`sales_units` already does).
+- **Per-store-day demand rate (steward's launch-forecast convention, query log 2026-12-15).** For "how many will a store sell per day" the steward counts every line of the item's ids **except** `$0` `modifier` lines typed `Other` that are not `item_size = 'Kids'` (Mixed Soup flavors, Try 2 slots) and lines whose `parent_rev_center_name = 'Party Trays & Food'`. Kids `Other` modifiers stay in: they are the kid's soup inside a Kids Meal, and the 10-09..11-02 check found no order holding a Kids item both ways. The denominator is every trading store-day from `order_customer` (stores that sold none count as 0), not only the days the item sold. Label it a demand rate, never sales or production units.
 
 ### Combo line taxonomy — the three shapes (steward finding 2026-07-28)
 

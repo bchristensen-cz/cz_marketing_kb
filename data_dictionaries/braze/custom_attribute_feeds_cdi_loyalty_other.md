@@ -180,3 +180,18 @@ _Active - 15,631 rows, 0.00 GB, 3 columns, table._ Custom attribute feed flaggin
 | Field | Description |
 |---|---|
 | `l365_has_salad_order` | 1 if the customer ordered a salad in the last 365 days, else 0. |
+
+### `cdi_sf_account_attributes` (catering workspace)
+
+_Table built 2026-12-16; the Braze sync did not exist yet that day._ `sf_type` / `sf_industry` = Salesforce `Account.Type` / `Account.Industry` for `cafe_zupas_catering` profiles. 63,835 rows, one per `external_id` (62,287 with a type, 62,211 with an industry). Build: [`sql/braze.cdi_sf_account_attributes.sql`](../../sql/braze.cdi_sf_account_attributes.sql), run by hand: `salesforce_raw` is a single 2026-12-14 snapshot, so values do not follow later Salesforce edits.
+
+| Column | Type | Description |
+|---|---|---|
+| `UPDATED_AT` | TIMESTAMP | Build time. Every rebuild moves it on all rows, so CDI would resend everything. |
+| `external_id` | STRING | Catering workspace external id. Only ids seen in catering email sends since 2024-12-16 or in `cat_points_update`. |
+| `PAYLOAD` | JSON | `{"sf_industry":"School District","sf_type":"Schools"}`; a blank Salesforce field is left out. |
+| `matched_on` | STRING | `customer_id` (62,795), `loyalty_id` (142) or `email` (898), in that priority. |
+
+- **The join is Salesforce `Contact` -> `Account`.** `Contact.Customer_Id__c` is the Braze external id, stored as float text (`1234567.0`, `1.2345678E7`): cast through `float64` then `int64`.
+- **29,289 rows are `Other` / `Other`**, nearly all contacts parked on the `VIP Holding` placeholder account (28,112). That means "not assigned to a company", not an industry.
+- `Type` holds a record type id (`0125...`) on 113 accounts; the build drops those values. `Unspecified` is kept.

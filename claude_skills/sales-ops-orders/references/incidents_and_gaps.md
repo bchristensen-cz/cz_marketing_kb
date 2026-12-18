@@ -64,6 +64,11 @@ Created per `INFORMATION_SCHEMA.SCHEMATA` (dates MT): `legacy_web_manage`, `lega
 
 `brink.DoorDashTransactionDetail` (and `brink.DoorDashPayOutSummary`) hold full days through 2026-05-02, then only 2026-07-20..07-28, then nothing after 2026-07-29 (table last modified 2026-07-30). The mart rebuilds daily and fills in when the loader is fixed. Until then any DoorDash fee, commission or payout figure for 2026-05-03 onward is unanswerable: say so and give the last complete date. Brink-side DoorDash sales (`order_customer.destination = 'DoorDash'`) are unaffected. UberEats / GrubHub raw tables were last loaded in early December 2025 and have no mart.
 
+### Three more non-mart datasets created 2026-12-17, none of them answers business questions
+
+- `audience_sync` (steward, 23:11): ad-platform audience sync bookkeeping. `members_synced` / `members_staging` hold `email_sha256` / `phone_sha256` per audience and platform; `run_log` records adds and removes per run. Hashed contact keys, so never join it to anything for analysis.
+- `dbt_bhenson_d1` and `dbt_bhenson_d1_prev` (an analyst's dbt dev rebuild of his identity chain, 14-day table expiry): views over raw `pulse` / `sessionM` / `brink` plus marketplace contact-hash tables. Personal dev output, not a mart: same status as `dbt_bhenson*`.
+
 ### ⚠️ Commenting out the date filter is not "widening the search" — an id predicate prunes nothing (measured 2026-08-18)
 
 The most expensive authoring mistake in the log to date, and it isn't about this project's marts — it will bite anyone doing single-order lookups on a raw Brink table. Observed from a new direct-console account: **20 full-table scans / 224.08 GiB in one day, 99.9% of that account's entire spend.** The shape, verbatim:

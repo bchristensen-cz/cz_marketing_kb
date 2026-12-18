@@ -44,6 +44,8 @@ Which dates the question covers. Never assume "last 30 days" or "this month" fro
 
 Included or excluded, defined as **`is_catering = true` / `= false`** (BOOLEAN — `is_catering = 0` fails). Since 2026-08-17 it is finance's definition — catering destination **or** pulse catering flag **or store 50 (Middleton Mobile)** — and it selects the same orders as `revenue_category = 'Catering'`. Catering skews item questions hard: catering trays/box lunches carry the same `item_name` as the retail item at very different volumes and prices, so an unstated choice here silently changes the answer.
 
+**Do not pull flagged catering orders back into non-catering by `destination`** (seen 2026-12-17, an LTO sheet script). A `keep` set of `is_catering` orders whose `destination` is `To Stay`, `Takeout` or `Fundraiser`, added back to the non-catering totals, undoes finance's definition: those are exactly the pulse-flagged catering orders and store-50 orders the 2026-08-17 widening put into catering. Excluding catering means `not is_catering`, with no destination exceptions. If someone wants "catering-account orders eaten in store" as its own bucket, that is a new definition for the steward, not a filter tweak.
+
 **⚠️ Take the catering split from `order_customer`.** `order_lines` has not been given the store-50 rule yet, so an item-level catering breakdown shows store 50 as zero catering (793 orders in the 30 days to 2026-08-16). See the gotcha.
 
 ### Store 999 joins 1111 in the exclusion list (steward rule 2026-07-30)

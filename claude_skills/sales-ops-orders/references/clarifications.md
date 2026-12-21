@@ -46,6 +46,8 @@ Included or excluded, defined as **`is_catering = true` / `= false`** (BOOLEAN �
 
 **Do not pull flagged catering orders back into non-catering by `destination`** (seen 2026-12-17, an LTO sheet script). A `keep` set of `is_catering` orders whose `destination` is `To Stay`, `Takeout` or `Fundraiser`, added back to the non-catering totals, undoes finance's definition: those are exactly the pulse-flagged catering orders and store-50 orders the 2026-08-17 widening put into catering. Excluding catering means `not is_catering`, with no destination exceptions. If someone wants "catering-account orders eaten in store" as its own bucket, that is a new definition for the steward, not a filter tweak.
 
+**"ezCater" has no ruled definition yet: say which path you counted** (seen 2026-12-18 vs 2026-12-16). `definitions.md` names only `order_source = 'ezcater'`. Analysts have also counted catering orders entered with `order_source = 'Operator'` on an `aggregator` customer (the ezCater account) and orders on the `EZ Cater Delivery` destination from any source, so two "ezCater share" numbers for the same period can differ by construction. Until the steward rules (Asana 1220427393492287), state the path(s) used in the assumptions line and do not compare against another analyst's ezCater figure without matching it.
+
 **⚠️ Take the catering split from `order_customer`.** `order_lines` has not been given the store-50 rule yet, so an item-level catering breakdown shows store 50 as zero catering (793 orders in the 30 days to 2026-08-16). See the gotcha.
 
 ### Store 999 joins 1111 in the exclusion list (steward rule 2026-07-30)

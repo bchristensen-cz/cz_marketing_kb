@@ -43,8 +43,8 @@ Use for DoorDash commission rate, marketing / ad fees, error charges, adjustment
 orders, net payout per order or per store, and POS-vs-portal checks. Brink (`order_customer`) stays the
 sales source; this table is what DoorDash charged and paid.
 
-**Check coverage first.** The feed is broken (complete through 2026-05-02, 2026-07-20..07-28 only,
-nothing after 2026-07-29 as of 2026-12-16). State the last complete date in any answer that touches 2026.
+**Check coverage first** (`max(transaction_date)`). The feed runs about two days behind. The 2026-05-03 onward
+gap was filled 2026-12-24, so figures given before that date for May 2026 or later were incomplete.
 
 ```sql
 select

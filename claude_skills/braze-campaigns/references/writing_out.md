@@ -52,7 +52,7 @@ where coalesce(json_value(u.custom_attributes.risk_band), '') <> p.risk_band
 qualify row_number() over (partition by oc.mapped_cust_id order by c.weather_flag) = 1   -- ANTI-PATTERN
 ```
 
-That orders the flag **alphabetically**: `cold` → `hot` → `rain` → `snow`. So `cold` always wins and `snow` always loses — precisely inverted from the declared intent, and the `sort_order` column is never referenced. The join makes the CTE look load-bearing, so the table reads as if the priority were applied. Fix: `order by o.sort_order`.
+That orders the flag **alphabetically**: `cold` → `hot` → `rain` → `snow`. So `cold` always wins and `snow` always loses — precisely inverted from the declared intent, and the `sort_order` column is never referenced. The join makes the CTE look load-bearing, so the table reads as if the priority were applied. Fix: `order by o.sort_order`. The deployed weather build has this fix (verified 2026-12-24).
 
 **Generalisable:** when a lookup table exists to express an *ordering*, check that its rank column appears in an `ORDER BY` and not only in a join predicate. A join gives you the filter; only the `ORDER BY` gives you the precedence. Related: a filter and a breakout are different controls, and this is the same confusion between "restrict the set" and "rank the set."
 
@@ -82,6 +82,12 @@ and oc.order_timestamp_utc is not null
 - `order_timestamp_utc is not null` drops the still-open orders (rule (2) under Time columns) rather than emitting a NULL `event_time` that Braze rejects row-by-row.
 - The `Z` suffix is a literal. It is truthful here **only** because `order_timestamp_utc` is UTC — the same string built from `order_datetime_local` is the item-1 defect with a different mask.
 - Use `item_id` rather than a `like` on `item_name` when the target is a single product; the name matches every size (see `sales-ops-orders`, *item_name is not the product key*).
+
+### 6. A feed that only sends current matches never clears the old ones
+
+Until 2026-12-24 `bz_cid_weather_flag` sent only customers with a flag today. When the weather passed, nothing removed the attribute: 697,831 profiles held a flag that day and 1,453 were right, with 61,487 still on `hot` in December. A failed upstream made it worse, because the feed then built an empty table and the CDI sync reported success on 0 rows.
+
+**Rule: for an attribute that can stop being true, full outer join today's values to what `braze.users` holds and send the differences, with a JSON null where the value no longer applies.** A null through CDI removes the attribute (tested on one profile 2026-12-24). Copy `sql/braze.bz_cid_weather_flag.sql`. Canvas entry on "attribute updated" with no value specified may also fire on the clear, so set entry to specific values.
 
 ### Two lower-priority notes from the same review
 

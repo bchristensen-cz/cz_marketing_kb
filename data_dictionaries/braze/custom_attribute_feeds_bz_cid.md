@@ -70,7 +70,7 @@ _Active - 289 rows, 0.00 GB, 3 columns, table._ Custom attribute feed flagging w
 
 ### `bz_cid_weather_flag`
 
-_Active - 177,002 rows, 0.00 GB, 3 columns, table._ Custom attribute feed of a weather classification flag for the customer (e.g., hot/cold).
+_Active, 3 columns, table, rebuilt daily._ Weather flag changes to send to Braze. Since 2026-12-24 it holds **one row per customer whose flag has to change**, not one per flagged customer, so do not count it to size a weather audience; use `braze.users.custom_attributes.weather_flag`.
 
 | Column | Type | Description |
 |---|---|---|
@@ -82,7 +82,21 @@ _Active - 177,002 rows, 0.00 GB, 3 columns, table._ Custom attribute feed of a w
 
 | Field | Description |
 |---|---|
-| `weather_flag` | Weather classification for the customer (e.g., hot, cold). |
+| `weather_flag` | `snow`, `rain`, `hot` or `cold` (that priority when a customer matches several). JSON null clears the attribute (tested on one profile 2026-12-24). |
+
+**Pipeline (each step needs the one before it):**
+
+| Step | Runs | Winter MT | Summer MT |
+|---|---|---|---|
+| Cloud Run job `weather-daily-pull` into `marketing_ops.weather_triggers` | 05:00 America/Denver | 5:00 | 5:00 |
+| `weather_flag_updates`: `marketing_ops.daily_braze_weather_refresh()` into `braze_weather_flag` and `braze_weather_flag_history` | 12:30 UTC | 5:30 | 6:30 |
+| `bz_cid_weather_flag`: builds this table | 14:00 UTC | 7:00 | 8:00 |
+| Braze CDI `d:260601 \| n:bz_cid_weather_flag` | 15:05 UTC | 8:05 | 9:05 |
+
+- The refresh aborts if the pull is over 2 hours old. Scheduled queries run on UTC only and the pull follows Denver time, so keep the refresh between 12:10 and 13:00 UTC to pass in both seasons. At 11:30 UTC it failed 53 of 54 days from 2026-11-01 to 2026-12-24, and `braze_weather_flag_history` has no rows for those days.
+- If the refresh aborts, this feed clears every flag instead of leaving old ones in place.
+- A flag on one store covers every store in its weather cluster, and reaches customers with an order there in the last 180 days.
+- SQL: `sql/braze.bz_cid_weather_flag.sql`, `sql/marketing_ops.daily_braze_weather_refresh.sql`, `sql/marketing_ops.assign_new_zips_to_clusters.sql`.
 
 ### `bz_cid_bgnbd_palive_churn`
 
